@@ -39,7 +39,7 @@ jobs:
 
       - name: Archive (unsigned)
         run: |
-          set -o pipefail
+          set -euo pipefail
           xcodebuild \
             -project SparkTrack.xcodeproj \
             -scheme SparkTrack \
