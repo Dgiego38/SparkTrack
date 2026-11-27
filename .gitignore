@@ -1,0 +1,31 @@
+# macOS / Xcode
+.DS_Store
+build/
+DerivedData/
+*.xcarchive
+*.ipa
+*.dSYM
+*.dSYM.zip
+xcuserdata/
+*.xcuserstate
+*.xcscmblueprint
+
+# XcodeGen
+SparkTrack.xcodeproj/project.xcworkspace/xcuserdata/
+SparkTrack.xcodeproj/xcuserdata/
+
+# Swift Package Manager
+.swiftpm/
+.build/
+
+# Logs
+*.log
+build.log
+
+# Environment / secrets
+.env
+.env.*
+*.p12
+*.mobileprovision
+*.cer
+*.pem

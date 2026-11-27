@@ -1,0 +1,102 @@
+name: Build unsigned IPA
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Archive & package SparkTrack.ipa
+    runs-on: macos-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Show toolchain
+        run: |
+          xcodebuild -version
+          swift --version
+          xcrun --sdk iphoneos --show-sdk-version
+
+      - name: Install XcodeGen
+        run: |
+          if ! command -v xcodegen >/dev/null 2>&1; then
+            brew install xcodegen
+          fi
+          xcodegen --version
+
+      - name: Generate Xcode project
+        run: xcodegen generate --spec project.yml
+
+      - name: Archive (unsigned)
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project SparkTrack.xcodeproj \
+            -scheme SparkTrack \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -archivePath "$RUNNER_TEMP/SparkTrack.xcarchive" \
+            -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGN_ENTITLEMENTS="" \
+            DEVELOPMENT_TEAM="" \
+            PROVISIONING_PROFILE_SPECIFIER="" \
+            ONLY_ACTIVE_ARCH=NO \
+            archive | tee "$RUNNER_TEMP/archive.log"
+
+      - name: Package Payload/SparkTrack.app as .ipa
+        run: |
+          set -euo pipefail
+          APP_PATH="$RUNNER_TEMP/SparkTrack.xcarchive/Products/Applications/SparkTrack.app"
+          if [ ! -d "$APP_PATH" ]; then
+            echo "App introuvable dans l'archive : $APP_PATH"
+            find "$RUNNER_TEMP/SparkTrack.xcarchive" -maxdepth 4 -type d
+            exit 1
+          fi
+
+          # Retire une eventuelle signature partielle : l'IPA doit rester non signe.
+          rm -rf "$APP_PATH/_CodeSignature"
+
+          mkdir -p "$RUNNER_TEMP/ipa/Payload"
+          cp -R "$APP_PATH" "$RUNNER_TEMP/ipa/Payload/SparkTrack.app"
+          cp SparkTrack/SparkTrack.entitlements "$RUNNER_TEMP/ipa/SparkTrack.entitlements"
+
+          cd "$RUNNER_TEMP/ipa"
+          /usr/bin/ditto -c -k --sequesterRsrc --keepParent Payload SparkTrack-unsigned.ipa
+          ls -lh SparkTrack-unsigned.ipa
+          shasum -a 256 SparkTrack-unsigned.ipa | tee SparkTrack-unsigned.ipa.sha256
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: SparkTrack-unsigned-ipa
+          path: |
+            ${{ runner.temp }}/ipa/SparkTrack-unsigned.ipa
+            ${{ runner.temp }}/ipa/SparkTrack-unsigned.ipa.sha256
+            ${{ runner.temp }}/ipa/SparkTrack.entitlements
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload build log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: SparkTrack-build-log
+          path: |
+            ${{ runner.temp }}/archive.log
+            ${{ runner.temp }}/DerivedData/Logs/Build
+          if-no-files-found: ignore
+          retention-days: 7
