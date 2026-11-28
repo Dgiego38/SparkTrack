@@ -134,7 +134,7 @@ struct MetricRow: View {
                     if reading.source == .unavailable {
                         Text("Non disponible")
                             .font(AppTheme.caption(11))
-                            .foregroundStyle(AppTheme.textTertiary)
+                            .foregroundStyle(AppTheme.textSecondary)
                     } else {
                         SourceBadge(reading: reading)
                         if let date = reading.date {
@@ -236,23 +236,26 @@ struct CategoryCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .top, spacing: 12) {
+            HStack(alignment: .top) {
                 IconBubble(icon: category.icon, accent: category.accent, size: 42)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(category.title)
-                        .font(AppTheme.title(17))
-                        .foregroundStyle(AppTheme.textPrimary)
-                        .lineLimit(2)
-                    Text(category.badge)
-                        .font(AppTheme.caption(11))
-                        .foregroundStyle(AppTheme.textTertiary)
-                }
                 Spacer(minLength: 0)
                 Image(systemName: "arrow.up.right")
                     .font(.system(size: 11, weight: .bold))
                     .foregroundStyle(category.accent.color)
                     .padding(7)
                     .background(Circle().fill(category.accent.color.opacity(0.14)))
+            }
+
+            VStack(alignment: .leading, spacing: 3) {
+                Text(category.title)
+                    .font(AppTheme.title(16))
+                    .foregroundStyle(AppTheme.textPrimary)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(category.badge)
+                    .font(AppTheme.caption(11))
+                    .foregroundStyle(AppTheme.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
 
             VStack(spacing: 8) {
@@ -263,7 +266,7 @@ struct CategoryCard: View {
                             .frame(width: 5, height: 5)
                         Text(item.0.name)
                             .font(AppTheme.body(12))
-                            .foregroundStyle(AppTheme.textSecondary)
+                            .foregroundStyle(AppTheme.textPrimary)
                             .lineLimit(1)
                         Spacer(minLength: 4)
                         Text(ReadingFormatter.shortValue(for: item.0, reading: item.1))
@@ -272,7 +275,7 @@ struct CategoryCard: View {
                         if let unit = ReadingFormatter.unitText(for: item.0, reading: item.1) {
                             Text(unit)
                                 .font(AppTheme.caption(9))
-                                .foregroundStyle(AppTheme.textTertiary)
+                                .foregroundStyle(AppTheme.textSecondary)
                         }
                     }
                 }
@@ -280,7 +283,15 @@ struct CategoryCard: View {
             .padding(10)
             .background {
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .fill(AppTheme.surfaceSubtle)
+                    .fill(AppTheme.glassScrim)
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .fill(AppTheme.surfaceSubtle)
+                    }
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .strokeBorder(AppTheme.borderSubtle, lineWidth: 0.8)
+                    }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -427,35 +438,6 @@ struct ToastView: View {
                 .shadow(color: Color.black.opacity(0.28), radius: 20, x: 0, y: 12)
         }
         .padding(.horizontal, 16)
-    }
-}
-
-// MARK: - Barre de progression macro
-
-struct MacroBar: View {
-    var name: String
-    var value: Double
-    var goal: Double
-    var unit: String
-    var accent: AccentToken
-
-    private var progress: Double {
-        goal > 0 ? min(max(value / goal, 0), 1) : 0
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 5) {
-            HStack {
-                Text(name)
-                    .font(AppTheme.caption(11))
-                    .foregroundStyle(AppTheme.textSecondary)
-                Spacer()
-                Text("\(HealthFormatter.number(value, decimals: 0)) / \(HealthFormatter.number(goal, decimals: 0)) \(unit)")
-                    .font(AppTheme.caption(10))
-                    .foregroundStyle(AppTheme.textTertiary)
-            }
-            LinearGauge(progress: progress, accent: accent, height: 6)
-        }
     }
 }
 

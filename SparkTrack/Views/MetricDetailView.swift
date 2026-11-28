@@ -149,14 +149,19 @@ struct MetricDetailView: View {
 
     private var statsCard: some View {
         let values = points.map(\.value)
-        let minimum = values.min() ?? 0
-        let maximum = values.max() ?? 0
-        let average = values.isEmpty ? 0 : values.reduce(0, +) / Double(values.count)
+        let minimum = values.min()
+        let maximum = values.max()
+        let average = values.isEmpty ? nil : values.reduce(0, +) / Double(values.count)
+
+        func text(_ value: Double?) -> String {
+            guard let value else { return "—" }
+            return HealthFormatter.value(value, unit: metric.unit, decimals: decimals)
+        }
 
         return HStack(spacing: 8) {
-            statBlock(title: "Minimum", value: HealthFormatter.value(minimum, unit: metric.unit, decimals: decimals), accent: .sky)
-            statBlock(title: "Moyenne", value: HealthFormatter.value(average, unit: metric.unit, decimals: decimals), accent: accent)
-            statBlock(title: "Maximum", value: HealthFormatter.value(maximum, unit: metric.unit, decimals: decimals), accent: .rose)
+            statBlock(title: "Minimum", value: text(minimum), accent: .sky)
+            statBlock(title: "Moyenne", value: text(average), accent: accent)
+            statBlock(title: "Maximum", value: text(maximum), accent: .rose)
         }
     }
 
@@ -347,24 +352,13 @@ struct MetricDetailView: View {
         isLoadingSeries = true
         defer { isLoadingSeries = false }
 
-        if !store.isDemoMode, store.healthAvailable {
-            let series = await store.health.dailySeries(for: metric, days: 7)
-            if !series.isEmpty {
-                points = series
-                return
-            }
+        // Aucune série inventée : on n’affiche que les échantillons réels
+        // fournis par Apple Santé pour cette métrique.
+        guard store.healthAvailable else {
+            points = []
+            return
         }
-        points = Self.demoSeries(for: metric)
-    }
-
-    static func demoSeries(for metric: MetricDefinition) -> [MetricPoint] {
-        let base = metric.demoValue ?? 50
-        let calendar = Calendar.current
-        let factors: [Double] = [0.86, 0.93, 0.90, 1.02, 0.97, 1.05, 1.0]
-        return factors.enumerated().compactMap { index, factor in
-            guard let date = calendar.date(byAdding: .day, value: index - 6, to: Date()) else { return nil }
-            return MetricPoint(date: calendar.startOfDay(for: date), value: base * factor)
-        }
+        points = await store.health.dailySeries(for: metric, days: 7)
     }
 }
 
@@ -547,7 +541,7 @@ struct ManualEntrySheet: View {
                     .disabled(parsedValue == nil)
                     .opacity(parsedValue == nil ? 0.5 : 1)
 
-                    if !store.isDemoMode && store.healthAvailable {
+                    if store.healthAvailable {
                         Text("La valeur sera aussi écrite dans Apple Santé lorsque le type est accessible en écriture.")
                             .font(AppTheme.caption(10))
                             .foregroundStyle(AppTheme.textTertiary)
@@ -562,11 +556,6 @@ struct ManualEntrySheet: View {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Annuler") { dismiss() }
                         .foregroundStyle(AppTheme.textSecondary)
-                }
-            }
-            .onAppear {
-                if text.isEmpty, let demo = metric.demoValue {
-                    text = HealthFormatter.number(demo, decimals: 1)
                 }
             }
         }

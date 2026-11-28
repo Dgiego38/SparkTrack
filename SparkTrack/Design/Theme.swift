@@ -8,53 +8,60 @@ enum AppTheme {
     // MARK: Couleurs adaptatives
 
     static let background = Color.adaptive(
-        light: Color(hex: "#eef2fa"),
-        dark: Color(hex: "#070b14")
+        light: Color(hex: "#e9eefb"),
+        dark: Color(hex: "#050810")
     )
 
     static let backgroundSecondary = Color.adaptive(
-        light: Color(hex: "#e4eaf6"),
-        dark: Color(hex: "#0b1120")
+        light: Color(hex: "#dfe7f7"),
+        dark: Color(hex: "#0a1020")
     )
 
     static let surface = Color.adaptive(
-        light: Color.white.opacity(0.72),
-        dark: Color.white.opacity(0.06)
+        light: Color.white.opacity(0.58),
+        dark: Color.white.opacity(0.07)
     )
 
     static let surfaceStrong = Color.adaptive(
-        light: Color.white.opacity(0.9),
-        dark: Color.white.opacity(0.09)
+        light: Color.white.opacity(0.82),
+        dark: Color.white.opacity(0.11)
     )
 
     static let surfaceSubtle = Color.adaptive(
-        light: Color.black.opacity(0.035),
-        dark: Color.white.opacity(0.035)
+        light: Color.black.opacity(0.045),
+        dark: Color.white.opacity(0.05)
+    )
+
+    /// Voile de contraste posé sous le texte pour garder une lisibilité
+    /// parfaite, même sur un fond très coloré.
+    static let glassScrim = Color.adaptive(
+        light: Color.white.opacity(0.34),
+        dark: Color.black.opacity(0.22)
     )
 
     static let border = Color.adaptive(
-        light: Color.white.opacity(0.9),
-        dark: Color.white.opacity(0.14)
+        light: Color.white.opacity(0.92),
+        dark: Color.white.opacity(0.18)
     )
 
     static let borderSubtle = Color.adaptive(
-        light: Color.black.opacity(0.06),
-        dark: Color.white.opacity(0.08)
+        light: Color.black.opacity(0.07),
+        dark: Color.white.opacity(0.10)
     )
 
     static let textPrimary = Color.adaptive(
-        light: Color(hex: "#0d1526"),
-        dark: Color(hex: "#f5f8ff")
+        light: Color(hex: "#08101f"),
+        dark: Color(hex: "#f7faff")
     )
 
     static let textSecondary = Color.adaptive(
-        light: Color(hex: "#4a5568"),
-        dark: Color(hex: "#a6b3c9")
+        light: Color(hex: "#3d4a5f"),
+        dark: Color(hex: "#c3cee1")
     )
 
     static let textTertiary = Color.adaptive(
-        light: Color(hex: "#7b879b"),
-        dark: Color(hex: "#6c7a90")
+        light: Color(hex: "#5f6d84"),
+        dark: Color(hex: "#9aa9c0")
     )
 
     static let accentStart = Color(hex: "#38bdf8")
@@ -84,8 +91,8 @@ enum AppTheme {
     static var glassHighlight: LinearGradient {
         LinearGradient(
             colors: [
-                Color.white.opacity(0.35),
-                Color.white.opacity(0.08),
+                Color.white.opacity(0.42),
+                Color.white.opacity(0.10),
                 Color.white.opacity(0.02)
             ],
             startPoint: .topLeading,
@@ -95,12 +102,12 @@ enum AppTheme {
 
     // MARK: Rayons & ombres
 
-    static let cardRadius: CGFloat = 24
+    static let cardRadius: CGFloat = 26
     static let smallRadius: CGFloat = 16
     static let pillRadius: CGFloat = 999
 
     static func cardShadow(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? Color.black.opacity(0.55) : Color(hex: "#64748b").opacity(0.22)
+        scheme == .dark ? Color.black.opacity(0.60) : Color(hex: "#3b4a66").opacity(0.20)
     }
 
     // MARK: Typographie
@@ -160,34 +167,41 @@ struct LiquidBackground: View {
                 let height = proxy.size.height
 
                 Circle()
-                    .fill(accent.color.opacity(colorScheme == .dark ? 0.42 : 0.30))
-                    .frame(width: width * 0.9, height: width * 0.9)
-                    .blur(radius: 90)
-                    .offset(x: -width * 0.35, y: -height * 0.22)
+                    .fill(accent.color.opacity(colorScheme == .dark ? 0.48 : 0.34))
+                    .frame(width: width * 0.95, height: width * 0.95)
+                    .blur(radius: 95)
+                    .offset(x: -width * 0.38, y: -height * 0.24)
 
                 Circle()
-                    .fill(Color(hex: "#38bdf8").opacity(colorScheme == .dark ? 0.28 : 0.22))
-                    .frame(width: width * 0.75, height: width * 0.75)
-                    .blur(radius: 100)
-                    .offset(x: width * 0.42, y: -height * 0.05)
-
-                Circle()
-                    .fill(Color(hex: "#ec4899").opacity(colorScheme == .dark ? 0.22 : 0.16))
+                    .fill(Color(hex: "#38bdf8").opacity(colorScheme == .dark ? 0.34 : 0.26))
                     .frame(width: width * 0.8, height: width * 0.8)
-                    .blur(radius: 110)
-                    .offset(x: -width * 0.1, y: height * 0.42)
+                    .blur(radius: 105)
+                    .offset(x: width * 0.44, y: -height * 0.08)
+
+                Circle()
+                    .fill(Color(hex: "#ec4899").opacity(colorScheme == .dark ? 0.26 : 0.18))
+                    .frame(width: width * 0.85, height: width * 0.85)
+                    .blur(radius: 115)
+                    .offset(x: -width * 0.12, y: height * 0.44)
+
+                Circle()
+                    .fill(Color(hex: "#34d399").opacity(colorScheme == .dark ? 0.18 : 0.14))
+                    .frame(width: width * 0.55, height: width * 0.55)
+                    .blur(radius: 100)
+                    .offset(x: width * 0.32, y: height * 0.30)
             }
             .ignoresSafeArea()
             .allowsHitTesting(false)
 
-            // Grain très léger pour éviter les dégradés « plats ».
+            // Voile supérieur : donne l’impression d’une vitre éclairée.
             LinearGradient(
                 colors: [
-                    Color.white.opacity(colorScheme == .dark ? 0.02 : 0.16),
-                    Color.clear
+                    Color.white.opacity(colorScheme == .dark ? 0.045 : 0.24),
+                    Color.clear,
+                    Color.black.opacity(colorScheme == .dark ? 0.12 : 0.02)
                 ],
                 startPoint: .top,
-                endPoint: .center
+                endPoint: .bottom
             )
             .ignoresSafeArea()
             .allowsHitTesting(false)
@@ -204,45 +218,72 @@ struct GlassCardModifier: ViewModifier {
     var tint: Color? = nil
     var strong: Bool = false
 
+    private var shape: RoundedRectangle {
+        RoundedRectangle(cornerRadius: radius, style: .continuous)
+    }
+
     func body(content: Content) -> some View {
         content
             .padding(padding)
             .background {
-                RoundedRectangle(cornerRadius: radius, style: .continuous)
-                    .fill(strong ? AppTheme.surfaceStrong : AppTheme.surface)
-                    .background {
-                        RoundedRectangle(cornerRadius: radius, style: .continuous)
-                            .fill(.ultraThinMaterial)
-                            .opacity(colorScheme == .dark ? 0.55 : 0.4)
-                    }
-                    .overlay {
-                        if let tint {
-                            RoundedRectangle(cornerRadius: radius, style: .continuous)
-                                .fill(
-                                    LinearGradient(
-                                        colors: [tint.opacity(0.18), tint.opacity(0.02)],
-                                        startPoint: .topLeading,
-                                        endPoint: .bottomTrailing
-                                    )
-                                )
-                        }
-                    }
-                    .overlay {
-                        RoundedRectangle(cornerRadius: radius, style: .continuous)
-                            .strokeBorder(
+                ZStack {
+                    // 1. Verre dépoli natif.
+                    shape
+                        .fill(.ultraThinMaterial)
+
+                    // 2. Voile de contraste adapté au thème.
+                    shape
+                        .fill(strong ? AppTheme.surfaceStrong : AppTheme.surface)
+
+                    // 2b. Scrim dédié à la lisibilité du texte.
+                    shape
+                        .fill(AppTheme.glassScrim)
+
+                    // 3. Teinte de la catégorie, très diffuse.
+                    if let tint {
+                        shape
+                            .fill(
                                 LinearGradient(
-                                    colors: [
-                                        Color.white.opacity(colorScheme == .dark ? 0.22 : 0.85),
-                                        Color.white.opacity(colorScheme == .dark ? 0.04 : 0.35),
-                                        Color.white.opacity(colorScheme == .dark ? 0.10 : 0.5)
-                                    ],
+                                    colors: [tint.opacity(colorScheme == .dark ? 0.22 : 0.16), tint.opacity(0.015)],
                                     startPoint: .topLeading,
                                     endPoint: .bottomTrailing
-                                ),
-                                lineWidth: 1
+                                )
                             )
                     }
-                    .shadow(color: AppTheme.cardShadow(colorScheme), radius: 18, x: 0, y: 10)
+
+                    // 4. Reflet spéculaire en haut à gauche.
+                    shape
+                        .fill(
+                            LinearGradient(
+                                stops: [
+                                    .init(color: Color.white.opacity(colorScheme == .dark ? 0.14 : 0.34), location: 0),
+                                    .init(color: Color.white.opacity(0.02), location: 0.42),
+                                    .init(color: Color.clear, location: 1)
+                                ],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            )
+                        )
+                        .blendMode(.plusLighter)
+
+                    // 5. Double bord lumineux.
+                    shape
+                        .strokeBorder(
+                            LinearGradient(
+                                colors: [
+                                    Color.white.opacity(colorScheme == .dark ? 0.34 : 0.95),
+                                    Color.white.opacity(colorScheme == .dark ? 0.06 : 0.30),
+                                    Color.white.opacity(colorScheme == .dark ? 0.16 : 0.55)
+                                ],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            ),
+                            lineWidth: 1.1
+                        )
+                }
+                .compositingGroup()
+                .shadow(color: AppTheme.cardShadow(colorScheme), radius: 22, x: 0, y: 12)
+                .shadow(color: (tint ?? AppTheme.accentMid).opacity(colorScheme == .dark ? 0.22 : 0.10), radius: 26, x: 0, y: 6)
             }
     }
 }
@@ -279,8 +320,19 @@ struct GlassButtonStyle: ButtonStyle {
                     .fill(filled ? AnyShapeStyle(AppTheme.brandGradientHorizontal) : AnyShapeStyle(AppTheme.surfaceStrong))
                     .overlay {
                         Capsule(style: .continuous)
-                            .strokeBorder(AppTheme.border, lineWidth: 1)
+                            .fill(
+                                LinearGradient(
+                                    colors: [Color.white.opacity(filled ? 0.22 : 0.12), Color.clear],
+                                    startPoint: .top,
+                                    endPoint: .bottom
+                                )
+                            )
                     }
+                    .overlay {
+                        Capsule(style: .continuous)
+                            .strokeBorder(filled ? Color.white.opacity(0.35) : AppTheme.border, lineWidth: 1)
+                    }
+                    .shadow(color: filled ? Color(hex: "#6366f1").opacity(0.35) : Color.black.opacity(0.10), radius: 10, x: 0, y: 5)
             }
             .scaleEffect(configuration.isPressed ? 0.96 : 1)
             .opacity(configuration.isPressed ? 0.9 : 1)
@@ -308,7 +360,10 @@ struct SourceBadge: View {
         .padding(.vertical, compact ? 3 : 4)
         .background {
             Capsule()
-                .fill(reading.source.accent.color.opacity(0.14))
+                .fill(reading.source.accent.color.opacity(0.16))
+                .overlay {
+                    Capsule().strokeBorder(reading.source.accent.color.opacity(0.24), lineWidth: 0.8)
+                }
         }
     }
 }

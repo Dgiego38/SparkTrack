@@ -17,8 +17,9 @@ final class AppStore: ObservableObject {
     @Published var manualReadings: [String: [ManualReading]]
     @Published var dashboard: DashboardSnapshot
     @Published var appearance: AppearanceMode
-    @Published var isDemoMode: Bool
     @Published var healthAuthRequested: Bool
+    @Published var hasCompletedOnboarding: Bool
+    @Published var scannedProducts: [BarcodeProduct]
 
     // MARK: État HealthKit
 
@@ -29,8 +30,7 @@ final class AppStore: ObservableObject {
     @Published var readings: [String: MetricReading] = [:]
     @Published var loadedCategories: Set<String> = []
     @Published var hrvHistory: [MetricPoint] = []
-    @Published var sleepPhases: [SleepPhase] = DashboardSnapshot.defaultSleepPhases
-    @Published var liveWorkouts: [WorkoutEntry] = []
+    @Published var sleepPhases: [SleepPhase] = []
 
     // MARK: Navigation & interface
 
@@ -66,34 +66,32 @@ final class AppStore: ObservableObject {
             manualReadings = snapshot.manualReadings
             dashboard = snapshot.dashboard
             appearance = snapshot.appearance
-            isDemoMode = snapshot.isDemoMode
             healthAuthRequested = snapshot.healthAuthRequested
+            hasCompletedOnboarding = snapshot.hasCompletedOnboarding
+            scannedProducts = snapshot.scannedProducts
         } else {
-            profile = .demo
-            nutrition = .demo
-            workouts = WorkoutEntry.demoEntries
+            profile = UserProfile()
+            nutrition = NutritionState()
+            workouts = []
             symptoms = []
-            hygiene = HygieneEntry.demoEntries
+            hygiene = []
             manualReadings = [:]
-            dashboard = .demo
+            dashboard = DashboardSnapshot()
             appearance = .system
-            isDemoMode = true
             healthAuthRequested = false
+            hasCompletedOnboarding = false
+            scannedProducts = []
         }
 
-        hrvHistory = Self.demoHRVHistory()
         if !health.isAvailable {
-            lastHealthError = "Apple Santé n’est pas disponible sur cet appareil. Le mode aperçu est actif."
+            lastHealthError = "Apple Santé n’est pas disponible sur cet appareil. Les saisies restent locales."
         }
     }
 
     // MARK: Démarrage
 
     func bootstrap() async {
-        guard health.isAvailable else {
-            isDemoMode = true
-            return
-        }
+        guard health.isAvailable else { return }
         if healthAuthRequested {
             await refreshHealth()
         }
@@ -104,9 +102,6 @@ final class AppStore: ObservableObject {
     func requestHealthAccess() async {
         guard health.isAvailable else {
             lastHealthError = HealthKitError.unavailable.localizedDescription
-            isDemoMode = true
-            healthAuthRequested = true
-            save()
             return
         }
 
@@ -115,14 +110,15 @@ final class AppStore: ObservableObject {
 
         do {
             try await health.requestAuthorization()
-            healthAuthorized = true
+            // HealthKit ne renvoie pas le choix de lecture dans le résultat d’autorisation.
+            // La connexion ne sera confirmée qu’après réception de vraies mesures.
+            healthAuthorized = false
             healthAuthRequested = true
-            isDemoMode = false
             lastHealthError = nil
             await refreshHealth()
             showToast(ToastMessage(
-                title: "Apple Santé connecté",
-                subtitle: "Vos données se synchronisent automatiquement.",
+                title: "Demande Apple Santé envoyée",
+                subtitle: "Les données apparaîtront si l’accès est accordé et que des mesures existent.",
                 icon: "heart.fill",
                 accent: .rose
             ))
@@ -131,8 +127,8 @@ final class AppStore: ObservableObject {
             healthAuthRequested = true
             lastHealthError = error.localizedDescription
             showToast(ToastMessage(
-                title: "Accès non accordé",
-                subtitle: "Le mode aperçu reste disponible.",
+                title: "Demande Apple Santé échouée",
+                subtitle: error.localizedDescription,
                 icon: "exclamationmark.triangle.fill",
                 accent: .amber
             ))
@@ -147,9 +143,7 @@ final class AppStore: ObservableObject {
         isLoadingHealth = true
         defer { isLoadingHealth = false }
 
-        let metrics = HealthCatalog.allMetrics.filter { metric in
-            metric.kind != .clinical && metric.kind != .manual && metric.kind != .audiogram
-        }
+        let metrics = HealthCatalog.allMetrics.filter(isReadableFromHealthKit)
 
         var collected: [String: MetricReading] = [:]
         for chunk in metrics.chunked(into: 12) {
@@ -175,6 +169,7 @@ final class AppStore: ObservableObject {
         loadedCategories = Set(HealthCatalog.categories.map(\.id))
         if readings.values.contains(where: { $0.hasValue }) {
             healthAuthorized = true
+            lastHealthError = nil
         }
         updateDashboardFromReadings()
 
@@ -185,30 +180,21 @@ final class AppStore: ObservableObject {
             let series = await health.dailySeries(for: hrvMetric, days: 7)
             if !series.isEmpty {
                 hrvHistory = series
+                dashboard.hrvHistory = series.map(\.value)
+            } else {
+                hrvHistory = []
+                dashboard.hrvHistory = []
             }
-        }
-        if let workoutMetric = HealthCatalog.metric(id: "workouts") {
-            _ = workoutMetric
-        }
-        await loadRecentWorkouts()
-
-        if readings.values.contains(where: { $0.hasValue }) {
-            isDemoMode = false
-        } else if healthAuthorized {
-            isDemoMode = true
-            lastHealthError = "Aucune donnée Apple Santé pour l’instant. Aperçu affiché."
         }
         save()
     }
 
     func loadCategoryIfNeeded(_ category: HealthCategory) async {
-        guard health.isAvailable, !isDemoMode else { return }
+        guard health.isAvailable else { return }
         guard !loadedCategories.contains(category.id) else { return }
 
         var collected: [String: MetricReading] = [:]
-        let metrics = category.metrics.filter {
-            $0.kind != .clinical && $0.kind != .manual && $0.kind != .audiogram
-        }
+        let metrics = category.metrics.filter(isReadableFromHealthKit)
         for chunk in metrics.chunked(into: 10) {
             let results = await withTaskGroup(of: (String, MetricReading).self) { group in
                 for metric in chunk {
@@ -232,10 +218,20 @@ final class AppStore: ObservableObject {
     }
 
     func loadMetric(_ metric: MetricDefinition) async {
-        guard health.isAvailable, !isDemoMode else { return }
-        guard metric.kind != .clinical, metric.kind != .manual else { return }
+        guard health.isAvailable else { return }
+        guard isReadableFromHealthKit(metric) else { return }
         let reading = await health.latestReading(for: metric)
         readings[metric.id] = reading
+    }
+
+    private func isReadableFromHealthKit(_ metric: MetricDefinition) -> Bool {
+        guard metric.hkIdentifier != nil else { return false }
+        switch metric.kind {
+        case .quantity, .category, .characteristic, .workout, .electrocardiogram, .stateOfMind:
+            return true
+        case .clinical, .audiogram, .manual:
+            return false
+        }
     }
 
     private func loadSleepPhases(metric: MetricDefinition) async {
@@ -251,16 +247,15 @@ final class AppStore: ObservableObject {
             if breakdown.totalMinutes > 0 {
                 dashboard.sleepMinutes = breakdown.totalMinutes
             }
+            dashboard.sleepPhases = sleepPhases
+            dashboard.recoveryScore = Self.recoveryScore(
+                hrv: dashboard.hrv,
+                restingHeartRate: dashboard.restingHeartRate,
+                sleepMinutes: dashboard.sleepMinutes
+            )
+            dashboard.sleepScore = Self.sleepScore(minutes: dashboard.sleepMinutes, phases: sleepPhases)
         } catch {
             _ = metric
-        }
-    }
-
-    private func loadRecentWorkouts() async {
-        guard health.isAvailable else { return }
-        // Les séances sont déjà résumées par la métrique « workouts ».
-        if let reading = readings["workouts"], let count = reading.value, count > 0 {
-            dashboard.strainScore = min(100, max(30, Int(count * 18 + 40)))
         }
     }
 
@@ -270,20 +265,23 @@ final class AppStore: ObservableObject {
             return reading.value
         }
 
-        if let hrv = value("heartRateVariability") { dashboard.hrv = hrv }
-        if let rhr = value("restingHeartRate") { dashboard.restingHeartRate = rhr }
-        if let spo2 = value("oxygenSaturation") { dashboard.oxygenSaturation = spo2 }
-        if let respiratory = value("respiratoryRate") { dashboard.respiratoryRate = respiratory }
-        if let wrist = value("wristTemperature"), let base = readings["bodyTemperature"]?.value {
+        dashboard.hrv = value("heartRateVariability")
+        dashboard.restingHeartRate = value("restingHeartRate")
+        dashboard.oxygenSaturation = value("oxygenSaturation")
+        dashboard.respiratoryRate = value("respiratoryRate")
+        dashboard.steps = value("steps")
+        dashboard.activeEnergy = value("activeEnergy")
+        dashboard.exerciseMinutes = value("exerciseMinutes")
+        dashboard.standHours = value("standMinutes").map { max(0, $0 / 60) }
+        dashboard.distanceKilometers = value("walkingRunningDistance")
+        dashboard.flightsClimbed = value("flightsClimbed")
+        dashboard.daylightMinutes = value("daylightTime")
+
+        if let wrist = value("wristTemperature"), let base = value("bodyTemperature") {
             dashboard.wristTemperatureDelta = wrist - base
+        } else {
+            dashboard.wristTemperatureDelta = nil
         }
-        if let steps = value("steps") { dashboard.steps = steps }
-        if let energy = value("activeEnergy") { dashboard.activeEnergy = energy }
-        if let exercise = value("exerciseMinutes") { dashboard.exerciseMinutes = exercise }
-        if let stand = value("standMinutes") { dashboard.standHours = max(0, stand / 60) }
-        if let distance = value("walkingRunningDistance") { dashboard.distanceKilometers = distance }
-        if let flights = value("flightsClimbed") { dashboard.flightsClimbed = flights }
-        if let daylight = value("daylightTime") { dashboard.daylightMinutes = daylight }
 
         dashboard.recoveryScore = Self.recoveryScore(
             hrv: dashboard.hrv,
@@ -291,6 +289,14 @@ final class AppStore: ObservableObject {
             sleepMinutes: dashboard.sleepMinutes
         )
         dashboard.sleepScore = Self.sleepScore(minutes: dashboard.sleepMinutes, phases: sleepPhases)
+
+        if let energy = dashboard.activeEnergy {
+            dashboard.strainScore = min(100, max(0, Int((energy / 700 * 100).rounded())))
+        } else if let exercise = dashboard.exerciseMinutes {
+            dashboard.strainScore = min(100, max(0, Int((exercise / 60 * 100).rounded())))
+        } else {
+            dashboard.strainScore = nil
+        }
     }
 
     // MARK: Lecture affichable d'une métrique
@@ -311,32 +317,7 @@ final class AppStore: ObservableObject {
         if let reading = readings[metric.id], let note = reading.note, !note.isEmpty {
             return reading
         }
-        if isDemoMode {
-            return Self.demoReading(for: metric)
-        }
         return readings[metric.id] ?? .unavailable(nil)
-    }
-
-    static func demoReading(for metric: MetricDefinition) -> MetricReading {
-        if let value = metric.demoValue {
-            var text: String? = nil
-            if metric.id.hasPrefix("sleep") || metric.id == "mindfulMinutes" {
-                text = HealthFormatter.duration(minutes: value)
-            } else if metric.unit == "%" {
-                text = HealthFormatter.percent(value)
-            }
-            return MetricReading(
-                value: value,
-                text: text,
-                date: Date(),
-                source: .demo,
-                note: metric.note
-            )
-        }
-        if let text = metric.demoText {
-            return MetricReading(value: nil, text: text, date: Date(), source: .demo, note: metric.note)
-        }
-        return .unavailable(metric.note)
     }
 
     // MARK: Nutrition
@@ -345,13 +326,13 @@ final class AppStore: ObservableObject {
         nutrition.add(entry)
         save()
         showToast(ToastMessage(
-            title: "\(entry.name)",
+            title: entry.name,
             subtitle: "+\(HealthFormatter.number(entry.calories)) kcal ajoutées au journal",
             icon: entry.icon.isEmpty ? "fork.knife" : entry.icon,
             accent: .green
         ))
 
-        guard syncToHealth, !isDemoMode, healthAvailable else { return }
+        guard syncToHealth, healthAvailable else { return }
         Task { [weak self] in
             guard let self else { return }
             let result = await self.health.saveNutrition(entry.nutrients, date: entry.date)
@@ -401,8 +382,17 @@ final class AppStore: ObservableObject {
         save()
     }
 
-    func resetNutritionDemo() {
-        nutrition = .demo
+    func recordScannedProduct(_ product: BarcodeProduct) {
+        scannedProducts.removeAll { $0.ean == product.ean }
+        scannedProducts.insert(product, at: 0)
+        if scannedProducts.count > 12 {
+            scannedProducts = Array(scannedProducts.prefix(12))
+        }
+        save()
+    }
+
+    func removeScannedProduct(_ product: BarcodeProduct) {
+        scannedProducts.removeAll { $0.ean == product.ean }
         save()
     }
 
@@ -410,7 +400,6 @@ final class AppStore: ObservableObject {
 
     func addWorkout(_ entry: WorkoutEntry) {
         workouts.insert(entry, at: 0)
-        dashboard.strainScore = min(100, dashboard.strainScore + 6)
         save()
         showToast(ToastMessage(
             title: "Séance enregistrée",
@@ -419,7 +408,7 @@ final class AppStore: ObservableObject {
             accent: .orange
         ))
         Task { [weak self] in
-            guard let self, !self.isDemoMode, self.healthAvailable else { return }
+            guard let self, self.healthAvailable else { return }
             do {
                 try await self.health.saveWorkout(entry)
             } catch {
@@ -454,7 +443,7 @@ final class AppStore: ObservableObject {
             accent: .orange
         ))
         Task { [weak self] in
-            guard let self, !self.isDemoMode, self.healthAvailable else { return }
+            guard let self, self.healthAvailable else { return }
             do {
                 try await self.health.saveSymptom(metric: metric, severity: severity)
             } catch {
@@ -481,7 +470,7 @@ final class AppStore: ObservableObject {
             accent: kind.accent
         ))
         Task { [weak self] in
-            guard let self, !self.isDemoMode, self.healthAvailable else { return }
+            guard let self, self.healthAvailable else { return }
             do {
                 switch kind {
                 case .handwashing:
@@ -515,7 +504,7 @@ final class AppStore: ObservableObject {
             accent: .sky
         ))
         Task { [weak self] in
-            guard let self, !self.isDemoMode, self.healthAvailable else { return }
+            guard let self, self.healthAvailable else { return }
             do {
                 if metric.kind == .quantity, let value {
                     try await self.health.saveQuantity(metric: metric, value: value, date: date)
@@ -533,13 +522,13 @@ final class AppStore: ObservableObject {
         manualReadings[metric.id, default: []].insert(reading, at: 0)
         save()
         showToast(ToastMessage(
-            title: "\(metric.name)",
+            title: metric.name,
             subtitle: option.label,
             icon: metric.symbol,
             accent: .mint
         ))
         Task { [weak self] in
-            guard let self, !self.isDemoMode, self.healthAvailable else { return }
+            guard let self, self.healthAvailable else { return }
             do {
                 try await self.health.saveCategorySelection(metric: metric, value: option.id, date: date)
             } catch {
@@ -548,10 +537,27 @@ final class AppStore: ObservableObject {
         }
     }
 
-    // MARK: Profil
+    // MARK: Profil & identité
 
     func updateProfile(_ profile: UserProfile) {
         self.profile = profile
+        save()
+    }
+
+    func signInWithApple(_ identity: AppleIdentity) {
+        profile.apply(identity)
+        hasCompletedOnboarding = true
+        save()
+        showToast(ToastMessage(
+            title: "Bienvenue\(profile.firstName.isEmpty ? "" : " \(profile.firstName)")",
+            subtitle: "Votre identité Apple est enregistrée localement.",
+            icon: "apple.logo",
+            accent: .indigo
+        ))
+    }
+
+    func completeOnboarding() {
+        hasCompletedOnboarding = true
         save()
     }
 
@@ -560,8 +566,25 @@ final class AppStore: ObservableObject {
         save()
     }
 
-    func toggleDemoMode() {
-        isDemoMode.toggle()
+    // MARK: Effacement
+
+    func clearAllData() {
+        profile = UserProfile()
+        nutrition = NutritionState()
+        workouts = []
+        symptoms = []
+        hygiene = []
+        manualReadings = [:]
+        dashboard = DashboardSnapshot()
+        readings = [:]
+        hrvHistory = []
+        sleepPhases = []
+        scannedProducts = []
+        healthAuthRequested = false
+        healthAuthorized = false
+        hasCompletedOnboarding = false
+        lastHealthError = healthAvailable ? nil : "Apple Santé n’est pas disponible sur cet appareil. Les saisies restent locales."
+        persistence.reset()
         save()
     }
 
@@ -595,38 +618,38 @@ final class AppStore: ObservableObject {
             manualReadings: manualReadings,
             dashboard: dashboard,
             appearance: appearance,
-            isDemoMode: isDemoMode,
-            healthAuthRequested: healthAuthRequested
+            healthAuthRequested: healthAuthRequested,
+            hasCompletedOnboarding: hasCompletedOnboarding,
+            scannedProducts: scannedProducts
         )
         persistence.save(snapshot)
     }
 
     // MARK: Calculs
 
-    static func recoveryScore(hrv: Double, restingHeartRate: Double, sleepMinutes: Double) -> Int {
-        let hrvScore = min(max((hrv - 30) / 90, 0), 1) * 55
-        let rhrScore = min(max((70 - restingHeartRate) / 30, 0), 1) * 25
-        let sleepScore = min(max(sleepMinutes / 480, 0), 1) * 20
-        return min(100, max(0, Int((hrvScore + rhrScore + sleepScore).rounded())))
+    static func recoveryScore(hrv: Double?, restingHeartRate: Double?, sleepMinutes: Double?) -> Int? {
+        var components: [Double] = []
+        if let hrv {
+            components.append(min(max((hrv - 30) / 90, 0), 1))
+        }
+        if let restingHeartRate {
+            components.append(min(max((70 - restingHeartRate) / 30, 0), 1))
+        }
+        if let sleepMinutes {
+            components.append(min(max(sleepMinutes / 480, 0), 1))
+        }
+        guard !components.isEmpty else { return nil }
+        let average = components.reduce(0, +) / Double(components.count)
+        return min(100, max(0, Int((average * 100).rounded())))
     }
 
-    static func sleepScore(minutes: Double, phases: [SleepPhase]) -> Int {
-        let durationScore = min(max(minutes / 480, 0), 1) * 60
+    static func sleepScore(minutes: Double?, phases: [SleepPhase]) -> Int? {
+        guard minutes != nil || phases.contains(where: { $0.minutes > 0 }) else { return nil }
+        let durationScore = min(max((minutes ?? 0) / 480, 0), 1) * 60
         let deep = phases.first { $0.id == "deep" }?.minutes ?? 0
         let rem = phases.first { $0.id == "rem" }?.minutes ?? 0
         let qualityScore = min(max((deep + rem) / 210, 0), 1) * 40
         return min(100, max(0, Int((durationScore + qualityScore).rounded())))
-    }
-
-    private static func demoHRVHistory() -> [MetricPoint] {
-        let calendar = Calendar.current
-        let values: [Double] = [61, 66, 70, 68, 74, 73, 76]
-        return values.enumerated().compactMap { index, value in
-            guard let date = calendar.date(byAdding: .day, value: index - (values.count - 1), to: Date()) else {
-                return nil
-            }
-            return MetricPoint(date: calendar.startOfDay(for: date), value: value)
-        }
     }
 
     // MARK: Agrégats affichés
@@ -635,6 +658,15 @@ final class AppStore: ObservableObject {
     var todayWater: Double { nutrition.totals.water }
     var todayProtein: Double { nutrition.totals.protein }
     var todayCaffeine: Double { nutrition.totals.caffeine }
+
+    var hasAnyHealthData: Bool {
+        readings.values.contains { $0.source == .healthKit && $0.hasValue }
+    }
+
+    var hasAnyLocalData: Bool {
+        !nutrition.meals.isEmpty || !workouts.isEmpty || !symptoms.isEmpty
+            || !hygiene.isEmpty || !manualReadings.isEmpty
+    }
 
     var recentSymptoms: [SymptomEntry] {
         symptoms.sorted { $0.date > $1.date }
@@ -650,8 +682,9 @@ final class AppStore: ObservableObject {
         return workouts.filter { calendar.isDateInToday($0.start) }
     }
 
-    var sleepTotalText: String {
-        HealthFormatter.duration(minutes: dashboard.sleepMinutes)
+    var sleepTotalText: String? {
+        guard let minutes = dashboard.sleepMinutes, minutes > 0 else { return nil }
+        return HealthFormatter.duration(minutes: minutes)
     }
 
     var greeting: String {
@@ -677,57 +710,5 @@ extension Array {
             index = end
         }
         return result
-    }
-}
-
-// MARK: - Données de démonstration des journaux
-
-extension WorkoutEntry {
-    static var demoEntries: [WorkoutEntry] {
-        let calendar = Calendar.current
-        let today = Date()
-        func at(_ hour: Int, _ minute: Int) -> Date {
-            calendar.date(bySettingHour: hour, minute: minute, second: 0, of: today) ?? today
-        }
-        return [
-            WorkoutEntry(
-                activityName: "Course à pied",
-                activityRawValue: 37,
-                symbol: "figure.run",
-                start: at(7, 10),
-                durationMinutes: 42,
-                activeEnergy: 468,
-                distanceKilometers: 7.4,
-                note: "Allure stable, sensation facile."
-            ),
-            WorkoutEntry(
-                activityName: "Renforcement fonctionnel",
-                activityRawValue: 20,
-                symbol: "figure.strengthtraining.traditional",
-                start: at(18, 5),
-                durationMinutes: 35,
-                activeEnergy: 245,
-                distanceKilometers: nil,
-                note: "Gainage & haut du corps."
-            )
-        ]
-    }
-}
-
-extension HygieneEntry {
-    static var demoEntries: [HygieneEntry] {
-        let calendar = Calendar.current
-        let today = Date()
-        func at(_ hour: Int, _ minute: Int) -> Date {
-            calendar.date(bySettingHour: hour, minute: minute, second: 0, of: today) ?? today
-        }
-        return [
-            HygieneEntry(kind: .toothbrushing, name: "Brossage du matin", detail: "2 min", date: at(7, 2)),
-            HygieneEntry(kind: .handwashing, name: "Lavage des mains", detail: "20 s", date: at(9, 14)),
-            HygieneEntry(kind: .vitamins, name: "Vitamine D", detail: "1 000 UI", date: at(8, 0)),
-            HygieneEntry(kind: .medication, name: "Traitement quotidien", detail: "1 prise", date: at(8, 5)),
-            HygieneEntry(kind: .handwashing, name: "Lavage des mains", detail: "20 s", date: at(12, 32)),
-            HygieneEntry(kind: .toothbrushing, name: "Brossage du soir", detail: "2 min", date: at(22, 10))
-        ]
     }
 }

@@ -14,18 +14,21 @@ final class ScannerModel: NSObject, ObservableObject {
     }
 
     @Published var status: Status = .idle
-    @Published var scannedProduct: BarcodeProduct?
+    @Published var product: BarcodeProduct?
     @Published var lastCode: String?
+    @Published var errorMessage: String?
     @Published var isProcessing = false
+    @Published var manualCode: String = ""
 
     let session = AVCaptureSession()
     private var isConfigured = false
     private var lastScanDate = Date.distantPast
+    private var lookupTask: Task<Void, Never>?
 
     func start() {
-        guard scannedProduct == nil else { return }
+        guard product == nil else { return }
         guard AVCaptureDevice.default(for: .video) != nil else {
-            status = .unavailable("Aucune caméra disponible sur cet appareil. Utilisez la simulation ci-dessous.")
+            status = .unavailable("Aucune caméra disponible sur cet appareil. Saisissez le code-barres à la main ci-dessous.")
             return
         }
 
@@ -59,16 +62,42 @@ final class ScannerModel: NSObject, ObservableObject {
     }
 
     func reset() {
-        scannedProduct = nil
-        lastCode = nil
+        lookupTask?.cancel()
+        product = nil
+        errorMessage = nil
         isProcessing = false
+        lastCode = nil
         start()
     }
 
-    func simulate(_ product: BarcodeProduct) {
-        scannedProduct = product
-        lastCode = product.ean
+    func lookup(_ code: String) {
+        let digits = code.filter(\.isNumber)
+        guard digits.count >= 8 else {
+            errorMessage = OpenFoodFactsError.invalidBarcode.localizedDescription
+            return
+        }
+        lookupTask?.cancel()
+        isProcessing = true
+        errorMessage = nil
+        product = nil
+        lastCode = digits
         stop()
+
+        lookupTask = Task { [weak self] in
+            guard let self else { return }
+            do {
+                let found = try await OpenFoodFactsService.product(barcode: digits)
+                guard !Task.isCancelled else { return }
+                self.product = found
+                self.isProcessing = false
+                Haptics.success()
+            } catch {
+                guard !Task.isCancelled else { return }
+                self.errorMessage = error.localizedDescription
+                self.isProcessing = false
+                self.start()
+            }
+        }
     }
 
     private func configureAndRun() {
@@ -80,7 +109,7 @@ final class ScannerModel: NSObject, ObservableObject {
                   let input = try? AVCaptureDeviceInput(device: device),
                   session.canAddInput(input) else {
                 session.commitConfiguration()
-                status = .unavailable("La caméra n’a pas pu être initialisée. Utilisez la simulation.")
+                status = .unavailable("La caméra n’a pas pu être initialisée. Saisissez le code-barres à la main.")
                 return
             }
             session.addInput(input)
@@ -88,7 +117,7 @@ final class ScannerModel: NSObject, ObservableObject {
             let output = AVCaptureMetadataOutput()
             guard session.canAddOutput(output) else {
                 session.commitConfiguration()
-                status = .unavailable("Le lecteur de codes-barres n’est pas disponible.")
+                status = .unavailable("Le lecteur de codes-barres n’est pas disponible. Saisissez le code à la main.")
                 return
             }
             session.addOutput(output)
@@ -122,16 +151,7 @@ extension ScannerModel: AVCaptureMetadataOutputObjectsDelegate {
             guard let self else { return }
             guard Date().timeIntervalSince(self.lastScanDate) > 1.6 else { return }
             self.lastScanDate = Date()
-            self.lastCode = code
-
-            if let product = BarcodeDatabase.product(for: code) {
-                self.scannedProduct = product
-                self.stop()
-                Haptics.success()
-            } else if code.count >= 8 {
-                self.isProcessing = true
-                self.stop()
-            }
+            self.lookup(code)
         }
     }
 }
@@ -167,9 +187,12 @@ struct ScannerView: View {
     @EnvironmentObject private var store: AppStore
     @Environment(\.dismiss) private var dismiss
 
+    var initialBarcode: String? = nil
+
     @StateObject private var model = ScannerModel()
     @State private var moment: MealMoment = .snack
     @State private var laserOffset: CGFloat = -80
+    @State private var showCustomFood = false
 
     var body: some View {
         ZStack {
@@ -178,7 +201,7 @@ struct ScannerView: View {
             cameraLayer
 
             LinearGradient(
-                colors: [Color.black.opacity(0.55), Color.clear, Color.black.opacity(0.75)],
+                colors: [Color.black.opacity(0.58), Color.clear, Color.black.opacity(0.80)],
                 startPoint: .top,
                 endPoint: .bottom
             )
@@ -200,9 +223,20 @@ struct ScannerView: View {
             withAnimation(.easeInOut(duration: 1.6).repeatForever(autoreverses: true)) {
                 laserOffset = 80
             }
+            if let initialBarcode, !initialBarcode.isEmpty {
+                model.manualCode = initialBarcode
+                model.lookup(initialBarcode)
+            }
         }
         .onDisappear {
             model.stop()
+        }
+        .sheet(isPresented: $showCustomFood) {
+            CustomFoodSheet(initialMoment: moment)
+                .environmentObject(store)
+                .presentationDetents([.large])
+                .presentationDragIndicator(.visible)
+                .presentationCornerRadius(30)
         }
     }
 
@@ -229,7 +263,7 @@ struct ScannerView: View {
                         .foregroundStyle(Color.white.opacity(0.25))
                     Text(statusMessage)
                         .font(AppTheme.caption(11))
-                        .foregroundStyle(Color.white.opacity(0.55))
+                        .foregroundStyle(Color.white.opacity(0.62))
                         .multilineTextAlignment(.center)
                         .padding(.horizontal, 40)
                 }
@@ -241,7 +275,7 @@ struct ScannerView: View {
         switch model.status {
         case .idle: return "Initialisation de la caméra…"
         case .running: return ""
-        case .denied: return "Accès caméra refusé. Autorisez la caméra dans Réglages ou utilisez la simulation."
+        case .denied: return "Accès caméra refusé. Autorisez la caméra dans Réglages ou saisissez le code-barres à la main."
         case .unavailable(let message): return message
         }
     }
@@ -309,7 +343,7 @@ struct ScannerView: View {
             if model.isProcessing {
                 VStack(spacing: 8) {
                     ProgressView().tint(.white)
-                    Text("Recherche du produit…")
+                    Text("Recherche Open Food Facts…")
                         .font(AppTheme.caption(10))
                         .foregroundStyle(.white)
                 }
@@ -346,85 +380,78 @@ struct ScannerView: View {
 
     @ViewBuilder
     private var bottomPanel: some View {
-        if let product = model.scannedProduct {
+        if let product = model.product {
             productCard(product)
         } else {
-            VStack(spacing: 10) {
-                HStack(spacing: 8) {
-                    Text("Simulation")
-                        .font(AppTheme.caption(10))
-                        .foregroundStyle(Color.white.opacity(0.5))
-                    Spacer()
-                }
-
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
-                        ForEach(BarcodeDatabase.products) { product in
-                            Button {
-                                model.simulate(product)
-                            } label: {
-                                VStack(alignment: .leading, spacing: 4) {
-                                    HStack(spacing: 4) {
-                                        Text(product.icon)
-                                        Spacer()
-                                        Text(product.nutriScore)
-                                            .font(.system(size: 8, weight: .bold))
-                                            .foregroundStyle(.white)
-                                            .frame(width: 14, height: 14)
-                                            .background(Circle().fill(product.accent.color))
-                                    }
-                                    Text(product.name)
-                                        .font(AppTheme.caption(9))
-                                        .foregroundStyle(.white)
-                                        .lineLimit(2)
-                                        .multilineTextAlignment(.leading)
-                                        .frame(height: 24, alignment: .topLeading)
-                                    Text("\(HealthFormatter.number(product.nutrients.calories)) kcal")
-                                        .font(AppTheme.caption(8))
-                                        .foregroundStyle(Color.white.opacity(0.6))
-                                }
-                                .padding(8)
-                                .frame(width: 104)
-                                .background {
-                                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                        .fill(Color.white.opacity(0.10))
-                                        .overlay {
-                                            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                                .strokeBorder(Color.white.opacity(0.14), lineWidth: 1)
-                                        }
-                                }
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                    .padding(.vertical, 2)
-                }
-
-                if let code = model.lastCode, model.isProcessing {
-                    HStack(spacing: 8) {
-                        Image(systemName: "exclamationmark.triangle.fill")
-                            .foregroundStyle(Color(hex: "#fbbf24"))
-                        Text("Code \(code) inconnu de la base de démonstration.")
-                            .font(AppTheme.caption(10))
-                            .foregroundStyle(Color.white.opacity(0.7))
-                        Spacer()
-                        Button("Réessayer") {
-                            model.reset()
-                        }
-                        .font(AppTheme.caption(10))
+            VStack(spacing: 12) {
+                HStack(spacing: 9) {
+                    Image(systemName: "keyboard")
+                        .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(Color(hex: "#38bdf8"))
+                    TextField("Saisir le code-barres", text: $model.manualCode)
+                        .font(AppTheme.body(13))
+                        .foregroundStyle(.white)
+                        .keyboardType(.numberPad)
+                        .autocorrectionDisabled()
+                    Button("Chercher") {
+                        model.lookup(model.manualCode)
                     }
-                    .padding(10)
+                    .font(AppTheme.caption(11))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 7)
+                    .background(Capsule().fill(AppTheme.brandGradientHorizontal))
+                    .disabled(model.manualCode.filter(\.isNumber).count < 8)
+                    .opacity(model.manualCode.filter(\.isNumber).count < 8 ? 0.5 : 1)
+                }
+                .padding(11)
+                .background {
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .fill(.ultraThinMaterial)
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                .fill(Color.white.opacity(0.06))
+                        }
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                .strokeBorder(Color.white.opacity(0.18), lineWidth: 1)
+                        }
+                }
+
+                if let error = model.errorMessage {
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack(alignment: .top, spacing: 8) {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .foregroundStyle(Color(hex: "#fbbf24"))
+                            Text(error)
+                                .font(AppTheme.caption(10))
+                                .foregroundStyle(Color.white.opacity(0.78))
+                                .fixedSize(horizontal: false, vertical: true)
+                            Spacer(minLength: 0)
+                        }
+                        HStack(spacing: 8) {
+                            Button("Réessayer") {
+                                model.lookup(model.manualCode)
+                            }
+                            .buttonStyle(GlassButtonStyle())
+                            Button("Saisir manuellement") {
+                                showCustomFood = true
+                            }
+                            .buttonStyle(GlassButtonStyle(filled: true))
+                        }
+                    }
+                    .padding(12)
                     .background {
-                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        RoundedRectangle(cornerRadius: 16, style: .continuous)
                             .fill(Color.white.opacity(0.08))
                     }
                 }
 
-                Text("La caméra nécessite l’autorisation « Caméra ». Aucune image n’est stockée ni transmise.")
+                Text("Les produits sont interrogés en direct dans la base publique Open Food Facts. Aucun produit de démonstration n’est intégré. Aucune image n’est stockée ni transmise.")
                     .font(AppTheme.caption(9))
-                    .foregroundStyle(Color.white.opacity(0.4))
+                    .foregroundStyle(Color.white.opacity(0.42))
                     .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
     }
@@ -447,7 +474,7 @@ struct ScannerView: View {
                         .lineLimit(2)
                     Text("\(product.brand) • \(product.servingLabel)")
                         .font(AppTheme.caption(10))
-                        .foregroundStyle(Color.white.opacity(0.6))
+                        .foregroundStyle(Color.white.opacity(0.62))
                         .lineLimit(1)
                 }
 
@@ -490,6 +517,7 @@ struct ScannerView: View {
                 .buttonStyle(.plain)
 
                 Button {
+                    store.recordScannedProduct(product)
                     store.addNutritionEntry(product.entry(moment: moment))
                     Haptics.success()
                     dismiss()

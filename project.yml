@@ -36,6 +36,8 @@ targets:
       SystemCapabilities:
         com.apple.HealthKit:
           enabled: 1
+        com.apple.SignInWithApple:
+          enabled: 1
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.dgiego.sparktrack

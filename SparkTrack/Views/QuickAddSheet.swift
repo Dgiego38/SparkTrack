@@ -163,55 +163,73 @@ struct QuickAddSheet: View {
             }
             .buttonStyle(.plain)
 
-            Text("Produits de démonstration")
-                .font(AppTheme.headline(14))
-                .foregroundStyle(AppTheme.textPrimary)
-
-            ForEach(BarcodeDatabase.products) { product in
-                Button {
-                    store.addNutritionEntry(product.entry(moment: .snack))
-                    Haptics.success()
-                    dismiss()
-                } label: {
-                    HStack(spacing: 11) {
-                        Text(product.icon)
-                            .font(.system(size: 20))
-                            .frame(width: 38, height: 38)
-                            .background {
-                                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                    .fill(AppTheme.surfaceSubtle)
-                            }
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(product.name)
-                                .font(AppTheme.headline(12))
-                                .foregroundStyle(AppTheme.textPrimary)
-                                .lineLimit(1)
-                            Text("\(product.brand) • \(product.servingLabel)")
-                                .font(AppTheme.caption(9))
-                                .foregroundStyle(AppTheme.textTertiary)
-                                .lineLimit(1)
-                        }
-                        Spacer()
-                        VStack(alignment: .trailing, spacing: 0) {
-                            Text(HealthFormatter.number(product.nutrients.calories))
-                                .font(AppTheme.number(13))
-                                .foregroundStyle(AppTheme.textPrimary)
-                            Text("kcal")
-                                .font(AppTheme.caption(8))
-                                .foregroundStyle(AppTheme.textTertiary)
-                        }
-                    }
-                    .padding(9)
-                    .background {
-                        RoundedRectangle(cornerRadius: 16, style: .continuous)
-                            .fill(AppTheme.surface)
-                            .overlay {
-                                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                    .strokeBorder(AppTheme.border, lineWidth: 1)
-                            }
-                    }
+            if store.scannedProducts.isEmpty {
+                HStack(spacing: 10) {
+                    Image(systemName: "info.circle.fill")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(AppTheme.textTertiary)
+                    Text("Aucun produit scanné. Les produits sont interrogés en direct dans Open Food Facts ; aucun produit de démonstration n’est intégré.")
+                        .font(AppTheme.caption(10))
+                        .foregroundStyle(AppTheme.textTertiary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
                 }
-                .buttonStyle(.plain)
+                .padding(12)
+                .background {
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .fill(AppTheme.surfaceSubtle)
+                }
+            } else {
+                Text("Produits scannés")
+                    .font(AppTheme.headline(14))
+                    .foregroundStyle(AppTheme.textPrimary)
+
+                ForEach(store.scannedProducts) { product in
+                    Button {
+                        store.addNutritionEntry(product.entry(moment: .snack))
+                        Haptics.success()
+                        dismiss()
+                    } label: {
+                        HStack(spacing: 11) {
+                            Text(product.icon)
+                                .font(.system(size: 20))
+                                .frame(width: 38, height: 38)
+                                .background {
+                                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                        .fill(AppTheme.surfaceSubtle)
+                                }
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(product.name)
+                                    .font(AppTheme.headline(12))
+                                    .foregroundStyle(AppTheme.textPrimary)
+                                    .lineLimit(1)
+                                Text("\(product.brand) • \(product.servingLabel)")
+                                    .font(AppTheme.caption(9))
+                                    .foregroundStyle(AppTheme.textTertiary)
+                                    .lineLimit(1)
+                            }
+                            Spacer()
+                            VStack(alignment: .trailing, spacing: 0) {
+                                Text(HealthFormatter.number(product.nutrients.calories))
+                                    .font(AppTheme.number(13))
+                                    .foregroundStyle(AppTheme.textPrimary)
+                                Text("kcal")
+                                    .font(AppTheme.caption(8))
+                                    .foregroundStyle(AppTheme.textTertiary)
+                            }
+                        }
+                        .padding(9)
+                        .background {
+                            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                .fill(AppTheme.surface)
+                                .overlay {
+                                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                        .strokeBorder(AppTheme.border, lineWidth: 1)
+                                }
+                        }
+                    }
+                    .buttonStyle(.plain)
+                }
             }
         }
     }

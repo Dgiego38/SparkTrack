@@ -24,7 +24,7 @@ struct HealthHubView: View {
                 }
                 .padding(.horizontal, 18)
                 .padding(.top, 8)
-                .padding(.bottom, 116)
+                .padding(.bottom, 142)
             }
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(for: HealthCategory.self) { category in
@@ -88,11 +88,11 @@ struct HealthHubView: View {
                 Button {
                     Task { await store.requestHealthAccess() }
                 } label: {
-                    Label(store.healthAuthRequested ? "Actualiser" : "Connecter", systemImage: "heart.fill")
+                    Label(store.healthAuthorized ? "Actualiser" : "Demander l’accès", systemImage: "heart.fill")
                         .font(AppTheme.caption(12))
                 }
                 .buttonStyle(GlassButtonStyle(filled: true))
-                .disabled(!store.healthAvailable)
+                .disabled(!store.healthAvailable || store.isLoadingHealth)
 
                 Button {
                     store.showPermissionsSheet = true
@@ -115,13 +115,13 @@ struct HealthHubView: View {
         if let error = store.lastHealthError, !error.isEmpty {
             return error
         }
-        if store.healthAuthorized && !store.isDemoMode {
+        if store.healthAuthorized {
             return "Données synchronisées • \(store.readings.values.filter(\.hasValue).count) métriques lues"
         }
         if store.healthAuthRequested {
-            return "Autorisation demandée. Certaines catégories peuvent rester vides."
+            return "Demande envoyée. Si aucune mesure ne s’affiche, vérifiez Réglages → Santé → Accès des apps. Une app signée sans entitlement HealthKit ne peut pas demander l’accès."
         }
-        return "Aucune donnée lue pour l’instant. Connectez Apple Santé ou utilisez l’aperçu."
+        return "Aucune donnée lue pour l’instant. Connectez Apple Santé ou saisissez une mesure."
     }
 
     // MARK: Cycle

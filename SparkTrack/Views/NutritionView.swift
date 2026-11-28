@@ -1,99 +1,23 @@
 import SwiftUI
 
-// MARK: - Modes nutritionnels
-
-enum NutritionMode: String, CaseIterable, Identifiable {
-    case balanced = "Équilibré"
-    case performance = "Performance"
-    case lowCarb = "Low-carb"
-
-    var id: String { rawValue }
-
-    var icon: String {
-        switch self {
-        case .balanced: return "scale.3d"
-        case .performance: return "bolt.fill"
-        case .lowCarb: return "leaf.fill"
-        }
-    }
-
-    var calories: Double {
-        switch self {
-        case .balanced: return 2400
-        case .performance: return 2800
-        case .lowCarb: return 2100
-        }
-    }
-
-    var protein: Double {
-        switch self {
-        case .balanced: return 160
-        case .performance: return 190
-        case .lowCarb: return 170
-        }
-    }
-
-    var carbs: Double {
-        switch self {
-        case .balanced: return 260
-        case .performance: return 340
-        case .lowCarb: return 120
-        }
-    }
-
-    var fat: Double {
-        switch self {
-        case .balanced: return 80
-        case .performance: return 85
-        case .lowCarb: return 130
-        }
-    }
-
-    var water: Double {
-        switch self {
-        case .balanced: return 2500
-        case .performance: return 3200
-        case .lowCarb: return 2600
-        }
-    }
-
-    var summary: String {
-        switch self {
-        case .balanced: return "Répartition 40 / 40 / 20 — énergie stable"
-        case .performance: return "Glucides élevés — avant et après l’effort"
-        case .lowCarb: return "Lipides et protéines — glucides réduits"
-        }
-    }
-}
-
 // MARK: - Nutrition
 
 struct NutritionView: View {
     @EnvironmentObject private var store: AppStore
 
-    @AppStorage("sparktrack.nutritionMode") private var modeRaw: String = NutritionMode.balanced.rawValue
     @State private var nutrientCategory: NutrientCategory = .base
     @State private var showFoodSearch = false
     @State private var showCustomFood = false
     @State private var showScanner = false
     @State private var selectedMoment: MealMoment = .lunch
 
-    private var mode: NutritionMode {
-        NutritionMode(rawValue: modeRaw) ?? .balanced
-    }
-
     private var totals: NutrientValues { store.nutrition.totals }
-
-    private var remainingCalories: Double {
-        max(store.nutrition.goalCalories - totals.calories, 0)
-    }
 
     var body: some View {
         NavigationStack {
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 16) {
                     header
-                    modeSelector
                     heroCard
                     waterCard
                     mealsSection
@@ -105,8 +29,6 @@ struct NutritionView: View {
                 .padding(.bottom, 116)
             }
             .toolbar(.hidden, for: .navigationBar)
-            .onAppear { applyMode(mode, force: false) }
-            .onChange(of: modeRaw) { _, _ in applyMode(mode, force: true) }
             .sheet(isPresented: $showFoodSearch) {
                 FoodSearchSheet(initialMoment: selectedMoment)
                     .environmentObject(store)
@@ -160,54 +82,34 @@ struct NutritionView: View {
         }
     }
 
-    private var modeSelector: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                ForEach(NutritionMode.allCases) { item in
-                    Button {
-                        modeRaw = item.rawValue
-                        Haptics.selection()
-                    } label: {
-                        TagPill(
-                            text: item.rawValue,
-                            icon: item.icon,
-                            accent: .green,
-                            selected: item == mode
-                        )
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-        }
-    }
-
     // MARK: Carte principale
 
     private var heroCard: some View {
         VStack(spacing: 16) {
-            HStack(alignment: .center, spacing: 16) {
-                ZStack {
-                    ScoreRing(
-                        score: Int(min(totals.calories / max(store.nutrition.goalCalories, 1) * 100, 999)),
-                        title: "Calories",
-                        caption: "\(HealthFormatter.number(remainingCalories)) restantes",
-                        accent: .green,
-                        lineWidth: 12,
-                        size: 132
-                    )
+            HStack(spacing: 14) {
+                Image(systemName: "flame.fill")
+                    .font(.system(size: 24, weight: .semibold))
+                    .foregroundStyle(AppTheme.brandGradient)
+                    .frame(width: 54, height: 54)
+                    .background(Circle().fill(AppTheme.surfaceStrong))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Calories enregistrées")
+                        .font(AppTheme.caption(11))
+                        .foregroundStyle(AppTheme.textSecondary)
+                    Text("\(HealthFormatter.number(totals.calories)) kcal")
+                        .font(AppTheme.number(28))
+                        .foregroundStyle(AppTheme.textPrimary)
+                    Text("Aucun objectif nutritionnel défini")
+                        .font(AppTheme.caption(10))
+                        .foregroundStyle(AppTheme.textTertiary)
                 }
-
-                VStack(alignment: .leading, spacing: 10) {
-                    MacroBar(name: "Protéines", value: totals.protein, goal: mode.protein, unit: "g", accent: .rose)
-                    MacroBar(name: "Glucides", value: totals.carbs, goal: mode.carbs, unit: "g", accent: .amber)
-                    MacroBar(name: "Lipides", value: totals.fat, goal: mode.fat, unit: "g", accent: .sky)
-                }
+                Spacer(minLength: 0)
             }
 
             HStack(spacing: 8) {
-                infoChip(icon: "flame.fill", label: "Total", value: "\(HealthFormatter.number(totals.calories)) kcal", accent: .orange)
-                infoChip(icon: "leaf.fill", label: "Fibres", value: "\(HealthFormatter.number(totals["fiber"], decimals: 0)) g", accent: .green)
-                infoChip(icon: "cube.fill", label: "Sucres", value: "\(HealthFormatter.number(totals["sugar"], decimals: 0)) g", accent: .pink)
+                infoChip(icon: "figure.strengthtraining.traditional", label: "Protéines", value: "\(HealthFormatter.number(totals.protein, decimals: 1)) g", accent: .rose)
+                infoChip(icon: "leaf.fill", label: "Fibres", value: "\(HealthFormatter.number(totals["fiber"], decimals: 1)) g", accent: .green)
+                infoChip(icon: "drop.fill", label: "Eau", value: "\(HealthFormatter.number(totals.water)) ml", accent: .sky)
             }
         }
         .glassCard(tint: Color(hex: "#4ade80"))
@@ -242,17 +144,19 @@ struct NutritionView: View {
 
     private var waterCard: some View {
         HStack(spacing: 16) {
-            WaterGlass(progress: store.nutrition.waterProgress, accent: .cyan)
-                .frame(width: 56, height: 84)
+            Image(systemName: "drop.fill")
+                .font(.system(size: 32, weight: .medium))
+                .foregroundStyle(Color(hex: "#22d3ee"))
+                .frame(width: 56, height: 56)
+                .background(Circle().fill(Color(hex: "#22d3ee").opacity(0.14)))
 
             VStack(alignment: .leading, spacing: 6) {
                 Text("Hydratation")
                     .font(AppTheme.title(17))
                     .foregroundStyle(AppTheme.textPrimary)
-                Text("\(HealthFormatter.number(totals.water)) / \(HealthFormatter.number(mode.water)) ml")
+                Text("\(HealthFormatter.number(totals.water)) ml enregistrés aujourd’hui")
                     .font(AppTheme.caption(11))
                     .foregroundStyle(AppTheme.textSecondary)
-                LinearGauge(progress: store.nutrition.waterProgress, accent: .cyan, height: 7)
                 HStack(spacing: 6) {
                     waterButton(250)
                     waterButton(500)
@@ -412,12 +316,7 @@ struct NutritionView: View {
 
     private func nutrientRow(_ nutrient: NutrientDefinition) -> some View {
         let value = totals[nutrient.id]
-        let progress: Double? = {
-            guard let goal = nutrient.goal, goal > 0 else { return nil }
-            return min(max(value / goal, 0), 1)
-        }()
-
-        return VStack(spacing: 5) {
+        return HStack {
             HStack {
                 Text(nutrient.name)
                     .font(AppTheme.body(12))
@@ -428,9 +327,6 @@ struct NutritionView: View {
                     .font(AppTheme.number(11))
                     .foregroundStyle(AppTheme.textSecondary)
             }
-            if let progress {
-                LinearGauge(progress: progress, accent: nutrient.category.accent, height: 4)
-            }
         }
         .padding(.vertical, 7)
     }
@@ -440,75 +336,93 @@ struct NutritionView: View {
     private var scannedSection: some View {
         VStack(alignment: .leading, spacing: 10) {
             SectionHeader(
-                title: "Produits récents",
-                subtitle: "\(BarcodeDatabase.products.count) produits de démonstration",
+                title: "Produits scannés",
+                subtitle: store.scannedProducts.isEmpty
+                    ? "Aucun produit scanné pour l’instant"
+                    : "\(store.scannedProducts.count) produit(s) issu(s) d’Open Food Facts",
                 action: { showScanner = true },
                 actionLabel: "Scanner"
             )
 
-            ScrollView(.horizontal, showsIndicators: false) {
+            if store.scannedProducts.isEmpty {
                 HStack(spacing: 10) {
-                    ForEach(BarcodeDatabase.products) { product in
-                        Button {
-                            store.addNutritionEntry(product.entry(moment: selectedMoment))
-                            Haptics.success()
-                        } label: {
-                            VStack(alignment: .leading, spacing: 8) {
-                                HStack {
-                                    Text(product.icon)
-                                        .font(.system(size: 22))
-                                    Spacer()
-                                    Text(product.nutriScore)
-                                        .font(.system(size: 10, weight: .bold, design: .rounded))
-                                        .foregroundStyle(.white)
-                                        .frame(width: 18, height: 18)
-                                        .background(Circle().fill(product.accent.color))
+                    IconBubble(icon: "barcode.viewfinder", accent: .sky, size: 34)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("Aucun produit enregistré")
+                            .font(AppTheme.headline(13))
+                            .foregroundStyle(AppTheme.textPrimary)
+                        Text("Scannez un code-barres : le produit sera interrogé en direct dans Open Food Facts, sans produit de démonstration.")
+                            .font(AppTheme.caption(10))
+                            .foregroundStyle(AppTheme.textTertiary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .glassCard(radius: 18, padding: 12)
+            } else {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 10) {
+                        ForEach(store.scannedProducts) { product in
+                            Button {
+                                store.addNutritionEntry(product.entry(moment: selectedMoment))
+                                Haptics.success()
+                            } label: {
+                                VStack(alignment: .leading, spacing: 8) {
+                                    HStack {
+                                        Text(product.icon)
+                                            .font(.system(size: 22))
+                                        Spacer()
+                                        Text(product.nutriScore)
+                                            .font(.system(size: 10, weight: .bold, design: .rounded))
+                                            .foregroundStyle(.white)
+                                            .frame(width: 18, height: 18)
+                                            .background(Circle().fill(product.accent.color))
+                                    }
+                                    Text(product.name)
+                                        .font(AppTheme.headline(11))
+                                        .foregroundStyle(AppTheme.textPrimary)
+                                        .lineLimit(2)
+                                        .multilineTextAlignment(.leading)
+                                        .frame(height: 30, alignment: .topLeading)
+                                    Text(product.brand)
+                                        .font(AppTheme.caption(9))
+                                        .foregroundStyle(AppTheme.textTertiary)
+                                        .lineLimit(1)
+                                    HStack {
+                                        Text("\(HealthFormatter.number(product.nutrients.calories)) kcal")
+                                            .font(AppTheme.number(11))
+                                            .foregroundStyle(AppTheme.textSecondary)
+                                        Spacer()
+                                        Image(systemName: "plus.circle.fill")
+                                            .font(.system(size: 13))
+                                            .foregroundStyle(product.accent.color)
+                                    }
                                 }
-                                Text(product.name)
-                                    .font(AppTheme.headline(11))
-                                    .foregroundStyle(AppTheme.textPrimary)
-                                    .lineLimit(2)
-                                    .multilineTextAlignment(.leading)
-                                    .frame(height: 30, alignment: .topLeading)
-                                Text(product.brand)
-                                    .font(AppTheme.caption(9))
-                                    .foregroundStyle(AppTheme.textTertiary)
-                                    .lineLimit(1)
-                                HStack {
-                                    Text("\(HealthFormatter.number(product.nutrients.calories)) kcal")
-                                        .font(AppTheme.number(11))
-                                        .foregroundStyle(AppTheme.textSecondary)
-                                    Spacer()
-                                    Image(systemName: "plus.circle.fill")
-                                        .font(.system(size: 13))
-                                        .foregroundStyle(product.accent.color)
+                                .padding(11)
+                                .frame(width: 138)
+                                .background {
+                                    RoundedRectangle(cornerRadius: 18, style: .continuous)
+                                        .fill(AppTheme.surface)
+                                        .overlay {
+                                            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                                                .strokeBorder(AppTheme.border, lineWidth: 1)
+                                        }
                                 }
                             }
-                            .padding(11)
-                            .frame(width: 138)
-                            .background {
-                                RoundedRectangle(cornerRadius: 18, style: .continuous)
-                                    .fill(AppTheme.surface)
-                                    .overlay {
-                                        RoundedRectangle(cornerRadius: 18, style: .continuous)
-                                            .strokeBorder(AppTheme.border, lineWidth: 1)
-                                    }
+                            .buttonStyle(.plain)
+                            .contextMenu {
+                                Button(role: .destructive) {
+                                    store.removeScannedProduct(product)
+                                } label: {
+                                    Label("Retirer", systemImage: "trash")
+                                }
                             }
                         }
-                        .buttonStyle(.plain)
                     }
+                    .padding(.vertical, 2)
                 }
-                .padding(.vertical, 2)
             }
         }
     }
 
-    // MARK: Mode
-
-    private func applyMode(_ mode: NutritionMode, force: Bool) {
-        if force || store.nutrition.goalCalories == 2400 {
-            store.nutrition.goalCalories = mode.calories
-            store.nutrition.goalWaterML = mode.water
-        }
-    }
 }

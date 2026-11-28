@@ -35,8 +35,16 @@ final class PersistenceController {
         guard let fileURL, fileManager.fileExists(atPath: fileURL.path) else { return nil }
         do {
             let data = try Data(contentsOf: fileURL)
-            return try decoder.decode(AppSnapshot.self, from: data)
+            let snapshot = try decoder.decode(AppSnapshot.self, from: data)
+            // Les anciens fichiers contenaient des données d’aperçu :
+            // on les ignore pour repartir d’un état réellement vide.
+            guard snapshot.version >= 3 else {
+                reset()
+                return nil
+            }
+            return snapshot
         } catch {
+            reset()
             return nil
         }
     }

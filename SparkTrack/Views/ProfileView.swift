@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 // MARK: - Profil
 
@@ -6,14 +7,17 @@ struct ProfileView: View {
     @EnvironmentObject private var store: AppStore
     @Environment(\.dismiss) private var dismiss
 
-    @State private var draft: UserProfile = .demo
+    @State private var draft: UserProfile = UserProfile()
     @State private var didLoad = false
+    @State private var appleError: String?
+    @State private var showDeleteConfirmation = false
 
     var body: some View {
         NavigationStack {
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 16) {
                     identityCard
+                    appleCard
                     fieldsCard
                     appearanceCard
                     healthCard
@@ -47,24 +51,44 @@ struct ProfileView: View {
                 draft = store.profile
                 didLoad = true
             }
+            .alert("Effacer toutes les données ?", isPresented: $showDeleteConfirmation) {
+                Button("Annuler", role: .cancel) {}
+                Button("Tout effacer", role: .destructive) {
+                    store.clearAllData()
+                    draft = UserProfile()
+                    Haptics.success()
+                    dismiss()
+                }
+            } message: {
+                Text("Le profil, le journal nutritionnel, les séances, les symptômes, les mesures et le lien Apple seront supprimés de cet iPhone. Cette action est irréversible.")
+            }
         }
     }
 
+    // MARK: Identité
+
     private var identityCard: some View {
         HStack(spacing: 14) {
-            AvatarView(initials: initials(for: draft.fullName), size: 64, accent: .indigo)
+            AvatarView(initials: draft.initials, size: 64, accent: .indigo)
             VStack(alignment: .leading, spacing: 3) {
-                Text(draft.fullName)
+                Text(draft.displayName)
                     .font(AppTheme.title(19))
                     .foregroundStyle(AppTheme.textPrimary)
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
-                Text(draft.location)
+                Text(draft.email.isEmpty ? "Aucune adresse enregistrée" : draft.email)
                     .font(AppTheme.caption(11))
                     .foregroundStyle(AppTheme.textTertiary)
+                    .lineLimit(1)
                 HStack(spacing: 6) {
-                    TagPill(text: "Aperçu local", icon: "sparkles", accent: .indigo)
-                    TagPill(text: draft.bloodGroup, icon: "drop.fill", accent: .rose)
+                    TagPill(
+                        text: draft.hasAppleLink ? "Apple" : "Profil local",
+                        icon: draft.hasAppleLink ? "apple.logo" : "person.fill",
+                        accent: draft.hasAppleLink ? .indigo : .sky
+                    )
+                    if !draft.bloodGroup.trimmingCharacters(in: .whitespaces).isEmpty {
+                        TagPill(text: draft.bloodGroup, icon: "drop.fill", accent: .rose)
+                    }
                 }
                 .padding(.top, 2)
             }
@@ -73,38 +97,106 @@ struct ProfileView: View {
         .glassCard(tint: Color(hex: "#6366f1"))
     }
 
+    private var appleCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            SectionHeader(
+                title: "Se connecter avec Apple",
+                subtitle: "Récupère prénom, nom et adresse e-mail"
+            )
+
+            if draft.hasAppleLink {
+                HStack(spacing: 10) {
+                    IconBubble(icon: "apple.logo", accent: .indigo, size: 36)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("Compte Apple lié")
+                            .font(AppTheme.headline(13))
+                            .foregroundStyle(AppTheme.textPrimary)
+                        Text(draft.email.isEmpty ? "Identité enregistrée localement" : draft.email)
+                            .font(AppTheme.caption(10))
+                            .foregroundStyle(AppTheme.textTertiary)
+                            .lineLimit(1)
+                    }
+                    Spacer()
+                    Button("Dissocier") {
+                        draft.usesAppleSignIn = false
+                        draft.appleUserID = ""
+                        store.updateProfile(draft)
+                        Haptics.selection()
+                    }
+                    .buttonStyle(GlassButtonStyle())
+                }
+            } else {
+                AppleSignInButton(style: .black) { identity in
+                    appleError = nil
+                    draft.apply(identity)
+                    store.updateProfile(draft)
+                    Haptics.success()
+                } onFailure: { message in
+                    appleError = message
+                }
+            }
+
+            if let appleError {
+                Text(appleError)
+                    .font(AppTheme.caption(10))
+                    .foregroundStyle(AppTheme.warning)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            Text("Apple ne transmet le prénom, le nom et l’e-mail qu’à la première autorisation. SparkTrack les conserve uniquement sur cet iPhone. La connexion Apple exige la capacité « Sign in with Apple » dans le profil de provisionnement utilisé pour signer l’app.")
+                .font(AppTheme.caption(9))
+                .foregroundStyle(AppTheme.textTertiary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .glassCard()
+    }
+
+    // MARK: Champs
+
     private var fieldsCard: some View {
         VStack(alignment: .leading, spacing: 10) {
-            SectionHeader(title: "Identité", subtitle: "Aucune donnée réelle n’est préremplie")
+            SectionHeader(title: "Identité", subtitle: "Aucune valeur n’est préremplie")
 
-            field("Prénom et nom", text: $draft.fullName)
-            field("Date de naissance", text: $draft.birthDate)
-            field("Ville / Pays", text: $draft.location)
             HStack(spacing: 10) {
-                field("Poids", text: $draft.weight)
-                field("Taille", text: $draft.height)
+                field("Prénom", text: $draft.givenName, placeholder: "[Prénom]")
+                field("Nom", text: $draft.familyName, placeholder: "[Nom]")
+            }
+            field("Adresse e-mail", text: $draft.email, placeholder: "[adresse@exemple.com]", keyboard: .emailAddress)
+            field("Date de naissance", text: $draft.birthDate, placeholder: "[JJ/MM/AAAA]")
+            field("Ville / Pays", text: $draft.location, placeholder: "[Ville / Pays]")
+            HStack(spacing: 10) {
+                field("Poids", text: $draft.weight, placeholder: "[XX kg]", keyboard: .decimalPad)
+                field("Taille", text: $draft.height, placeholder: "[XXX cm]", keyboard: .decimalPad)
             }
             HStack(spacing: 10) {
-                field("Groupe sanguin", text: $draft.bloodGroup)
-                field("Phototype", text: $draft.skinType)
+                field("Groupe sanguin", text: $draft.bloodGroup, placeholder: "[Groupe sanguin]")
+                field("Phototype", text: $draft.skinType, placeholder: "[Type X]")
             }
-            field("IMC", text: $draft.imc)
+            field("IMC", text: $draft.imc, placeholder: "[XX.X]", keyboard: .decimalPad)
 
-            Text("Ces champs restent des espaces réservés éditables. Ils ne sont jamais envoyés à un serveur.")
+            Text("Ces champs restent vides tant que vous ne les renseignez pas. Ils ne sont jamais envoyés à un serveur.")
                 .font(AppTheme.caption(10))
                 .foregroundStyle(AppTheme.textTertiary)
         }
         .glassCard()
     }
 
-    private func field(_ label: String, text: Binding<String>) -> some View {
+    private func field(
+        _ label: String,
+        text: Binding<String>,
+        placeholder: String,
+        keyboard: UIKeyboardType = .default
+    ) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(label)
                 .font(AppTheme.caption(10))
                 .foregroundStyle(AppTheme.textTertiary)
-            TextField(label, text: text)
+            TextField(placeholder, text: text)
                 .font(AppTheme.body(14))
                 .foregroundStyle(AppTheme.textPrimary)
+                .keyboardType(keyboard)
+                .textInputAutocapitalization(keyboard == .emailAddress ? .never : .words)
+                .autocorrectionDisabled(keyboard == .emailAddress)
                 .padding(.horizontal, 11)
                 .padding(.vertical, 9)
                 .background {
@@ -117,6 +209,8 @@ struct ProfileView: View {
                 }
         }
     }
+
+    // MARK: Apparence
 
     private var appearanceCard: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -153,6 +247,8 @@ struct ProfileView: View {
         .glassCard()
     }
 
+    // MARK: Apple Santé
+
     private var healthCard: some View {
         VStack(alignment: .leading, spacing: 10) {
             SectionHeader(title: "Apple Santé", subtitle: "Autorisations & synchronisation")
@@ -167,7 +263,9 @@ struct ProfileView: View {
                     Text(store.healthAvailable ? "HealthKit disponible" : "HealthKit indisponible")
                         .font(AppTheme.headline(13))
                         .foregroundStyle(AppTheme.textPrimary)
-                    Text(store.healthAuthRequested ? "Autorisation demandée" : "Pas encore connecté")
+                    Text(store.healthAuthorized
+                         ? "\(store.readings.values.filter(\.hasValue).count) métriques lues"
+                         : (store.healthAuthRequested ? "Autorisation demandée" : "Pas encore connecté"))
                         .font(AppTheme.caption(10))
                         .foregroundStyle(AppTheme.textTertiary)
                 }
@@ -175,31 +273,26 @@ struct ProfileView: View {
                 Button {
                     Task { await store.requestHealthAccess() }
                 } label: {
-                    Text(store.healthAuthRequested ? "Actualiser" : "Connecter")
+                    Text(store.healthAuthorized ? "Actualiser" : "Connecter")
                         .font(AppTheme.caption(11))
                 }
                 .buttonStyle(GlassButtonStyle(filled: true))
                 .disabled(!store.healthAvailable)
             }
 
-            Toggle(isOn: $store.isDemoMode) {
-                VStack(alignment: .leading, spacing: 1) {
-                    Text("Mode aperçu")
-                        .font(AppTheme.caption(12))
-                        .foregroundStyle(AppTheme.textPrimary)
-                    Text("Affiche des valeurs d’exemple quand aucune donnée n’est disponible.")
-                        .font(AppTheme.caption(9))
-                        .foregroundStyle(AppTheme.textTertiary)
-                }
-            }
-            .tint(Color(hex: "#6366f1"))
+            Text("SparkTrack n’affiche jamais de valeurs d’exemple : une métrique sans échantillon autorisé reste à « Aucune donnée ».")
+                .font(AppTheme.caption(9))
+                .foregroundStyle(AppTheme.textTertiary)
+                .fixedSize(horizontal: false, vertical: true)
         }
         .glassCard()
     }
 
+    // MARK: Données locales
+
     private var dataCard: some View {
         VStack(alignment: .leading, spacing: 10) {
-            SectionHeader(title: "Données locales", subtitle: "Journal, mesures et aperçu")
+            SectionHeader(title: "Données locales", subtitle: "Journal, mesures et profil")
 
             HStack(spacing: 8) {
                 dataTile(value: "\(store.nutrition.meals.count)", label: "repas", accent: .green)
@@ -209,22 +302,9 @@ struct ProfileView: View {
             }
 
             Button(role: .destructive) {
-                store.nutrition = .demo
-                store.workouts = WorkoutEntry.demoEntries
-                store.symptoms = []
-                store.hygiene = HygieneEntry.demoEntries
-                store.manualReadings = [:]
-                store.dashboard = .demo
-                store.save()
-                Haptics.success()
-                store.showToast(ToastMessage(
-                    title: "Aperçu réinitialisé",
-                    subtitle: "Les données de démonstration ont été restaurées.",
-                    icon: "arrow.counterclockwise",
-                    accent: .amber
-                ))
+                showDeleteConfirmation = true
             } label: {
-                Label("Réinitialiser l’aperçu", systemImage: "arrow.counterclockwise")
+                Label("Effacer toutes les données", systemImage: "trash")
                     .font(AppTheme.caption(12))
                     .foregroundStyle(Color(hex: "#fb7185"))
                     .frame(maxWidth: .infinity)
@@ -267,7 +347,7 @@ struct ProfileView: View {
                     .font(AppTheme.caption(10))
                     .foregroundStyle(AppTheme.textTertiary)
             }
-            Text("Suivi santé et nutrition inspiré d’Apple Santé. Les scores (récupération, sommeil, effort) sont des estimations locales et ne constituent pas un avis médical.")
+            Text("Suivi santé et nutrition inspiré d’Apple Santé. Les scores (récupération, sommeil, effort) sont des estimations locales calculées uniquement à partir de vos données et ne constituent pas un avis médical.")
                 .font(AppTheme.caption(10))
                 .foregroundStyle(AppTheme.textTertiary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -277,18 +357,6 @@ struct ProfileView: View {
                 .fixedSize(horizontal: false, vertical: true)
         }
         .glassCard(radius: 18, padding: 14)
-    }
-
-    private func initials(for name: String) -> String {
-        if name.hasPrefix("[") { return "[PN]" }
-        let letters = name
-            .split(separator: " ")
-            .compactMap { $0.first }
-            .prefix(2)
-            .map(String.init)
-            .joined()
-            .uppercased()
-        return letters.isEmpty ? "[PN]" : letters
     }
 }
 
@@ -340,7 +408,7 @@ struct PermissionsView: View {
                     Text("Vos données restent les vôtres")
                         .font(AppTheme.title(17))
                         .foregroundStyle(AppTheme.textPrimary)
-                    Text("Aucun serveur, aucun compte, aucun traqueur.")
+                    Text("Aucun serveur, aucun compte SparkTrack, aucun traqueur.")
                         .font(AppTheme.caption(11))
                         .foregroundStyle(AppTheme.textTertiary)
                 }
@@ -375,7 +443,7 @@ struct PermissionsView: View {
                 permissionStat(value: "\(readableCount)", label: "types lus", accent: .sky)
                 permissionStat(value: "\(writableCount)", label: "types écrits", accent: .mint)
                 permissionStat(value: "40", label: "nutriments", accent: .green)
-                permissionStat(value: "84", label: "sports", accent: .orange)
+                permissionStat(value: "\(WorkoutCatalog.all.count)", label: "sports", accent: .orange)
             }
 
             Button {
@@ -394,7 +462,7 @@ struct PermissionsView: View {
             if let error = store.lastHealthError {
                 Text(error)
                     .font(AppTheme.caption(10))
-                    .foregroundStyle(Color(hex: "#fbbf24"))
+                    .foregroundStyle(AppTheme.warning)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -467,12 +535,12 @@ struct PermissionsView: View {
             HStack(spacing: 6) {
                 Image(systemName: "exclamationmark.triangle.fill")
                     .font(.system(size: 11))
-                    .foregroundStyle(Color(hex: "#fbbf24"))
+                    .foregroundStyle(AppTheme.warning)
                 Text("Sideloading & provisioning")
                     .font(AppTheme.caption(11))
                     .foregroundStyle(AppTheme.textSecondary)
             }
-            Text("HealthKit exige l’entitlement com.apple.developer.healthkit et un profil de provisionnement compatible. Un .ipa non signé doit être re-signé (AltStore, Sideloadly, Xcode) avec un compte autorisant HealthKit. Les dossiers cliniques ajoutent l’entitlement Health Records. Sans cela, l’app reste pleinement utilisable en saisie locale et affiche « Non disponible » au lieu de planter.")
+            Text("HealthKit exige l’entitlement com.apple.developer.healthkit et un profil de provisionnement compatible. Un .ipa non signé doit être re-signé (AltStore, Sideloadly, Xcode) avec un compte autorisant HealthKit. Les dossiers cliniques ajoutent l’entitlement Health Records. Sans cela, l’app reste pleinement utilisable en saisie locale et affiche « Aucune donnée » au lieu de planter.")
                 .font(AppTheme.caption(10))
                 .foregroundStyle(AppTheme.textTertiary)
                 .fixedSize(horizontal: false, vertical: true)

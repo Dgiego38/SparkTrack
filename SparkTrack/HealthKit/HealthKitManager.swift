@@ -53,9 +53,6 @@ enum HealthKitError: LocalizedError {
 final class HealthKitManager: @unchecked Sendable {
     private let healthStore: HKHealthStore?
     let isAvailable: Bool
-    /// Passe à `true` si iOS refuse certains types en écriture : la lecture reste disponible.
-    private(set) var writeAuthorizationFailed = false
-
     init() {
         if HKHealthStore.isHealthDataAvailable() {
             healthStore = HKHealthStore()
@@ -110,15 +107,10 @@ final class HealthKitManager: @unchecked Sendable {
             readTypes.insert(HKObjectType.stateOfMindType())
         }
 
-        do {
-            try await store.requestAuthorization(toShare: shareTypes, read: readTypes)
-        } catch {
-            // Certains types (ECG, audiogramme, données générées par Apple Watch…)
-            // peuvent être refusés en écriture selon l'appareil ou la version d'iOS.
-            // On retente en lecture seule pour ne jamais bloquer l'application.
-            try await store.requestAuthorization(toShare: [], read: readTypes)
-            writeAuthorizationFailed = true
-        }
+        // HealthKit ne renvoie pas les choix individuels de l’utilisateur dans le résultat
+        // d’autorisation. Une erreur ici est une erreur réelle de la requête : ne pas la
+        // masquer par une seconde demande qui pourrait échouer de la même façon.
+        try await store.requestAuthorization(toShare: shareTypes, read: readTypes)
     }
 
     // MARK: Lecture
@@ -680,7 +672,7 @@ final class HealthKitManager: @unchecked Sendable {
     func sleepBreakdown() async throws -> SleepBreakdown {
         guard let type = objectType(for: HealthCatalog.metric(id: "sleepTotal") ?? MetricDefinition(
             id: "sleepTotal", name: "Sommeil", group: "Sommeil", kind: .category,
-            hkIdentifier: "HKCategoryTypeIdentifierSleepAnalysis", demoText: nil, symbol: "bed.double.fill"
+            hkIdentifier: "HKCategoryTypeIdentifierSleepAnalysis", symbol: "bed.double.fill"
         )) as? HKCategoryType else {
             throw HealthKitError.typeUnavailable("Sommeil")
         }

@@ -5,15 +5,13 @@ import Foundation
 enum ReadingSource: String, Codable {
     case healthKit
     case manual
-    case demo
     case unavailable
 
     var label: String {
         switch self {
         case .healthKit: return "Apple Santé"
         case .manual: return "Saisie locale"
-        case .demo: return "Aperçu"
-        case .unavailable: return "Non disponible"
+        case .unavailable: return "Aucune donnée"
         }
     }
 
@@ -21,8 +19,7 @@ enum ReadingSource: String, Codable {
         switch self {
         case .healthKit: return "heart.fill"
         case .manual: return "square.and.pencil"
-        case .demo: return "sparkles"
-        case .unavailable: return "exclamationmark.triangle.fill"
+        case .unavailable: return "minus.circle"
         }
     }
 
@@ -30,18 +27,17 @@ enum ReadingSource: String, Codable {
         switch self {
         case .healthKit: return .rose
         case .manual: return .sky
-        case .demo: return .indigo
         case .unavailable: return .amber
         }
     }
 }
 
 struct MetricReading: Equatable {
-    var value: Double?
-    var text: String?
-    var date: Date?
+    var value: Double? = nil
+    var text: String? = nil
+    var date: Date? = nil
     var source: ReadingSource
-    var note: String?
+    var note: String? = nil
 
     var hasValue: Bool {
         value != nil || !(text?.isEmpty ?? true)
@@ -49,10 +45,6 @@ struct MetricReading: Equatable {
 
     static func unavailable(_ note: String? = nil) -> MetricReading {
         MetricReading(value: nil, text: nil, date: nil, source: .unavailable, note: note)
-    }
-
-    static func demo(value: Double? = nil, text: String? = nil, note: String? = nil) -> MetricReading {
-        MetricReading(value: value, text: text, date: Date(), source: .demo, note: note)
     }
 }
 
@@ -173,38 +165,40 @@ struct SleepPhase: Identifiable, Codable, Equatable {
     var accent: AccentToken
 }
 
+/// Aucune valeur par défaut : tout est optionnel tant qu’Apple Santé
+/// ou une saisie locale n’a pas fourni de donnée réelle.
 struct DashboardSnapshot: Codable, Equatable {
-    var recoveryScore: Int = 88
-    var sleepScore: Int = 91
-    var strainScore: Int = 64
-    var strainTarget: Int = 75
+    var recoveryScore: Int? = nil
+    var sleepScore: Int? = nil
+    var strainScore: Int? = nil
 
-    var hrv: Double = 76
-    var restingHeartRate: Double = 50
-    var wristTemperatureDelta: Double = 0.1
-    var oxygenSaturation: Double = 99
-    var respiratoryRate: Double = 14.2
+    var hrv: Double? = nil
+    var restingHeartRate: Double? = nil
+    var wristTemperatureDelta: Double? = nil
+    var oxygenSaturation: Double? = nil
+    var respiratoryRate: Double? = nil
 
-    var sleepMinutes: Double = 474
-    var sleepPhases: [SleepPhase] = DashboardSnapshot.defaultSleepPhases
-    var hrvHistory: [Double] = [61, 66, 70, 68, 74, 73, 76]
+    var sleepMinutes: Double? = nil
+    var sleepPhases: [SleepPhase] = []
+    var hrvHistory: [Double] = []
 
-    var steps: Double = 8420
-    var activeEnergy: Double = 520
-    var exerciseMinutes: Double = 38
-    var standHours: Double = 9
-    var distanceKilometers: Double = 6.2
-    var flightsClimbed: Double = 7
-    var daylightMinutes: Double = 46
+    var steps: Double? = nil
+    var activeEnergy: Double? = nil
+    var exerciseMinutes: Double? = nil
+    var standHours: Double? = nil
+    var distanceKilometers: Double? = nil
+    var flightsClimbed: Double? = nil
+    var daylightMinutes: Double? = nil
 
-    static let defaultSleepPhases: [SleepPhase] = [
-        SleepPhase(id: "awake", name: "Éveillé", minutes: 24, accent: .amber),
-        SleepPhase(id: "rem", name: "Paradoxal", minutes: 96, accent: .purple),
-        SleepPhase(id: "light", name: "Léger", minutes: 246, accent: .sky),
-        SleepPhase(id: "deep", name: "Profond", minutes: 108, accent: .indigo)
-    ]
+    var hasAnyData: Bool {
+        recoveryScore != nil || sleepScore != nil || strainScore != nil
+            || hrv != nil || restingHeartRate != nil || sleepMinutes != nil
+            || steps != nil || activeEnergy != nil || exerciseMinutes != nil
+    }
 
-    static let demo = DashboardSnapshot()
+    var hasSleepData: Bool {
+        (sleepMinutes ?? 0) > 0 || sleepPhases.contains { $0.minutes > 0 }
+    }
 }
 
 // MARK: - Toast
@@ -220,7 +214,7 @@ struct ToastMessage: Identifiable, Equatable {
 // MARK: - Snapshot persistant
 
 struct AppSnapshot: Codable {
-    var version: Int = 1
+    var version: Int = 3
     var profile: UserProfile
     var nutrition: NutritionState
     var workouts: [WorkoutEntry]
@@ -229,6 +223,7 @@ struct AppSnapshot: Codable {
     var manualReadings: [String: [ManualReading]]
     var dashboard: DashboardSnapshot
     var appearance: AppearanceMode
-    var isDemoMode: Bool
     var healthAuthRequested: Bool
+    var hasCompletedOnboarding: Bool
+    var scannedProducts: [BarcodeProduct]
 }

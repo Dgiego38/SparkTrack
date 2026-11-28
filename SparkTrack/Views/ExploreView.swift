@@ -310,7 +310,7 @@ struct CategoryDetailView: View {
             Image(systemName: "info.circle.fill")
                 .font(.system(size: 12))
                 .foregroundStyle(AppTheme.textTertiary)
-            Text("Les valeurs « Aperçu » sont des exemples. Les valeurs « Apple Santé » proviennent de HealthKit et respectent vos autorisations. « Non disponible » signifie que l’appareil ou le profil ne fournit pas cette donnée.")
+            Text("Aucune valeur n’est préremplie. Les valeurs « Apple Santé » proviennent de HealthKit et respectent vos autorisations. « Saisie locale » indique une mesure entrée à la main. « Non disponible » signifie que l’appareil ou le profil de provisionnement ne fournit pas cette donnée.")
                 .font(AppTheme.caption(10))
                 .foregroundStyle(AppTheme.textTertiary)
                 .fixedSize(horizontal: false, vertical: true)

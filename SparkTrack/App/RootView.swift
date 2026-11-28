@@ -81,6 +81,13 @@ struct RootView: View {
                 .presentationCornerRadius(32)
                 .presentationBackground(.ultraThinMaterial)
         }
+        .fullScreenCover(isPresented: Binding(
+            get: { !store.hasCompletedOnboarding },
+            set: { _ in }
+        )) {
+            WelcomeView()
+                .environmentObject(store)
+        }
     }
 
     private func accentForTab(_ tab: AppTab) -> AccentToken {

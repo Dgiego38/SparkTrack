@@ -1,35 +1,66 @@
 import SwiftUI
 
-// MARK: - Profil générique (aucune donnée personnelle codée en dur)
+// MARK: - Profil (vide par défaut, rempli par Apple ou à la main)
 
 struct UserProfile: Codable, Equatable {
-    var fullName: String = "[Prénom Nom]"
-    var birthDate: String = "[JJ/MM/AAAA]"
-    var weight: String = "[XX kg]"
-    var height: String = "[XXX cm]"
-    var bloodGroup: String = "[Groupe sanguin]"
-    var skinType: String = "[Type X]"
-    var imc: String = "[XX.X]"
-    var location: String = "[Ville / Pays]"
+    // Identité fournie par « Se connecter avec Apple ».
+    var givenName: String = ""
+    var familyName: String = ""
+    var email: String = ""
+    var appleUserID: String = ""
+    var usesAppleSignIn: Bool = false
+
+    // Champs libres, vides tant que l’utilisateur ne les renseigne pas.
+    var birthDate: String = ""
+    var weight: String = ""
+    var height: String = ""
+    var bloodGroup: String = ""
+    var skinType: String = ""
+    var imc: String = ""
+    var location: String = ""
+
+    var fullName: String {
+        [givenName, familyName]
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+            .joined(separator: " ")
+    }
 
     var firstName: String {
-        if fullName.hasPrefix("[") { return "[Prénom]" }
-        return fullName.split(separator: " ").first.map(String.init) ?? fullName
+        givenName.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    var greetingName: String? {
+        let value = firstName
+        return value.isEmpty ? nil : value
+    }
+
+    var displayName: String {
+        fullName.isEmpty ? "Profil à compléter" : fullName
     }
 
     var initials: String {
-        if fullName.hasPrefix("[") { return "[PN]" }
         let letters = fullName
             .split(separator: " ")
-            .compactMap { $0.first }
+            .compactMap(\.first)
             .prefix(2)
             .map(String.init)
             .joined()
             .uppercased()
-        return letters.isEmpty ? "[PN]" : letters
+        return letters.isEmpty ? "?" : letters
     }
 
-    static let demo = UserProfile()
+    var hasIdentity: Bool { !fullName.isEmpty }
+
+    var hasAppleLink: Bool { usesAppleSignIn && !appleUserID.isEmpty }
+
+    mutating func apply(_ identity: AppleIdentity) {
+        if let given = identity.givenName, !given.isEmpty { givenName = given }
+        if let family = identity.familyName, !family.isEmpty { familyName = family }
+        if let email = identity.email, !email.isEmpty { self.email = email }
+        appleUserID = identity.userID
+        usesAppleSignIn = true
+    }
 }
 
 // MARK: - Apparence

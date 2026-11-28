@@ -81,6 +81,44 @@ struct ScoreRing: View {
     }
 }
 
+// MARK: - Anneau sans donnée
+
+struct EmptyScoreRing: View {
+    var title: String
+    var caption: String
+    var accent: AccentToken = .mint
+    var lineWidth: CGFloat = 14
+    var size: CGFloat = 168
+
+    var body: some View {
+        ZStack {
+            Circle()
+                .stroke(AppTheme.surfaceSubtle, lineWidth: lineWidth)
+            Circle()
+                .stroke(
+                    AppTheme.textTertiary.opacity(0.35),
+                    style: StrokeStyle(lineWidth: 1.2, dash: [4, 7])
+                )
+                .padding(lineWidth * 0.6)
+
+            VStack(spacing: 2) {
+                Text("—")
+                    .font(AppTheme.number(size * 0.30))
+                    .foregroundStyle(AppTheme.textTertiary)
+                Text(title.uppercased())
+                    .font(.system(size: size * 0.055, weight: .semibold, design: .rounded))
+                    .tracking(1.4)
+                    .foregroundStyle(AppTheme.textTertiary)
+                Text(caption)
+                    .font(AppTheme.caption(size * 0.06))
+                    .foregroundStyle(accent.color.opacity(0.85))
+                    .padding(.top, 2)
+            }
+        }
+        .frame(width: size, height: size)
+    }
+}
+
 // MARK: - Anneau compact
 
 struct MiniRing: View {

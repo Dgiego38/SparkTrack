@@ -13,8 +13,13 @@ struct HomeView: View {
             ScrollView(showsIndicators: false) {
                 VStack(spacing: 18) {
                     header
-                    if store.isDemoMode || !store.healthAvailable {
-                        demoBanner
+                    if !store.profile.hasIdentity {
+                        identityPrompt
+                    }
+                    if !store.hasAnyHealthData {
+                        connectCard
+                    } else if let error = store.lastHealthError, !error.isEmpty {
+                        healthNote(error)
                     }
                     recoveryCard
                     sleepCard
@@ -44,7 +49,7 @@ struct HomeView: View {
     private var header: some View {
         HStack(alignment: .center, spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
-                Text("\(store.greeting), \(store.profile.firstName)")
+                Text(greetingTitle)
                     .font(AppTheme.title(23))
                     .foregroundStyle(AppTheme.textPrimary)
                     .lineLimit(1)
@@ -81,6 +86,13 @@ struct HomeView: View {
         }
     }
 
+    private var greetingTitle: String {
+        if let name = store.profile.greetingName {
+            return "\(store.greeting), \(name)"
+        }
+        return store.greeting
+    }
+
     private var dateLabel: String {
         let formatter = DateFormatter()
         formatter.locale = HealthFormatter.frenchLocale
@@ -88,24 +100,84 @@ struct HomeView: View {
         return formatter.string(from: Date()).capitalized
     }
 
-    // MARK: Bandeau aperçu
+    // MARK: Identité
 
-    private var demoBanner: some View {
-        HealthBanner(
-            title: store.healthAvailable ? "Mode aperçu actif" : "Apple Santé non disponible",
-            message: store.healthAvailable
-                ? "Les chiffres affichés sont des exemples. Connectez Apple Santé pour vos données réelles."
-                : "Cet appareil ne fournit pas HealthKit. Toutes les mesures restent saisissables manuellement.",
-            accent: .amber,
-            actionLabel: store.healthAvailable ? "Connecter Apple Santé" : "Gérer les permissions",
-            action: {
-                if store.healthAvailable {
-                    Task { await store.requestHealthAccess() }
-                } else {
-                    store.showPermissionsSheet = true
+    private var identityPrompt: some View {
+        HStack(alignment: .top, spacing: 12) {
+            IconBubble(icon: "apple.logo", accent: .indigo, size: 38)
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Votre profil est vide")
+                    .font(AppTheme.headline(13))
+                    .foregroundStyle(AppTheme.textPrimary)
+                Text("Connectez-vous avec Apple pour récupérer votre prénom et votre nom, ou remplissez-les vous-même. Rien n’est prérempli.")
+                    .font(AppTheme.caption(11))
+                    .foregroundStyle(AppTheme.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button("Configurer mon profil") {
+                    store.showProfileSheet = true
                 }
+                .buttonStyle(GlassButtonStyle(filled: true))
+                .padding(.top, 2)
             }
-        )
+            Spacer(minLength: 0)
+        }
+        .glassCard(radius: 20, padding: 14, tint: Color(hex: "#6366f1"))
+    }
+
+    // MARK: Apple Santé
+
+    private var connectCard: some View {
+        HStack(alignment: .top, spacing: 12) {
+            IconBubble(icon: "heart.text.square.fill", accent: .rose, size: 38)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(store.healthAvailable ? "Aucune donnée pour l’instant" : "Apple Santé indisponible")
+                    .font(AppTheme.headline(13))
+                    .foregroundStyle(AppTheme.textPrimary)
+                Text(store.healthAvailable
+                     ? "Connectez Apple Santé pour remplir vos anneaux avec vos mesures réelles. Aucun exemple n’est affiché."
+                     : "Cet appareil ne fournit pas HealthKit. Toutes les mesures restent saisissables manuellement.")
+                    .font(AppTheme.caption(11))
+                    .foregroundStyle(AppTheme.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: 8) {
+                    Button(store.healthAvailable ? "Connecter Apple Santé" : "Gérer les permissions") {
+                        if store.healthAvailable {
+                            Task { await store.requestHealthAccess() }
+                        } else {
+                            store.showPermissionsSheet = true
+                        }
+                    }
+                    .buttonStyle(GlassButtonStyle(filled: true))
+
+                    Button("Saisir") {
+                        store.quickAddTab = .manual
+                        store.showQuickAdd = true
+                    }
+                    .buttonStyle(GlassButtonStyle())
+                }
+                .padding(.top, 2)
+            }
+            Spacer(minLength: 0)
+        }
+        .glassCard(radius: 20, padding: 14, tint: Color(hex: "#fb7185"))
+    }
+
+    private func healthNote(_ message: String) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(AppTheme.warning)
+            Text(message)
+                .font(AppTheme.caption(10))
+                .foregroundStyle(AppTheme.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+        }
+        .padding(12)
+        .background {
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .fill(AppTheme.surfaceSubtle)
+        }
     }
 
     // MARK: Récupération
@@ -117,47 +189,75 @@ struct HomeView: View {
                     Text("Récupération")
                         .font(AppTheme.title(19))
                         .foregroundStyle(AppTheme.textPrimary)
-                    Text("Prête pour aujourd’hui" + (store.isDemoMode ? " • aperçu" : ""))
+                    Text(snapshot.recoveryScore == nil ? "Aucune donnée Apple Santé" : "Estimation locale")
                         .font(AppTheme.caption(11))
                         .foregroundStyle(AppTheme.textTertiary)
                 }
                 Spacer()
-                TagPill(
-                    text: snapshot.recoveryScore >= 80 ? "Optimale" : "À surveiller",
-                    icon: "sparkles",
-                    accent: snapshot.recoveryScore >= 80 ? .mint : .amber,
-                    selected: true
-                )
+                if let score = snapshot.recoveryScore {
+                    TagPill(
+                        text: score >= 80 ? "Optimale" : (score >= 55 ? "Correcte" : "À surveiller"),
+                        icon: "sparkles",
+                        accent: score >= 80 ? .mint : (score >= 55 ? .sky : .amber),
+                        selected: true
+                    )
+                }
             }
 
             HStack(alignment: .center, spacing: 14) {
-                ScoreRing(
-                    score: snapshot.recoveryScore,
-                    title: "Récupération",
-                    caption: snapshot.recoveryScore >= 80 ? "Excellente" : "Modérée",
-                    accent: .mint,
-                    size: 148
-                )
+                if let score = snapshot.recoveryScore {
+                    ScoreRing(
+                        score: score,
+                        title: "Récupération",
+                        caption: score >= 80 ? "Excellente" : (score >= 55 ? "Correcte" : "Basse"),
+                        accent: .mint,
+                        size: 148
+                    )
+                } else {
+                    EmptyScoreRing(
+                        title: "Récupération",
+                        caption: "Pas de mesure",
+                        accent: .mint,
+                        size: 148
+                    )
+                }
 
                 VStack(spacing: 8) {
-                    miniStat(icon: "waveform.path.ecg", label: "VFC", value: HealthFormatter.number(snapshot.hrv), unit: "ms", accent: .rose)
-                    miniStat(icon: "heart.fill", label: "FC repos", value: HealthFormatter.number(snapshot.restingHeartRate), unit: "bpm", accent: .rose)
-                    miniStat(icon: "thermometer.medium", label: "Poignet", value: HealthFormatter.signed(snapshot.wristTemperatureDelta, decimals: 1), unit: "°C", accent: .orange)
+                    miniStat(icon: "waveform.path.ecg", label: "VFC", value: number(snapshot.hrv, decimals: 0), unit: "ms", accent: .rose)
+                    miniStat(icon: "heart.fill", label: "FC repos", value: number(snapshot.restingHeartRate, decimals: 0), unit: "bpm", accent: .rose)
+                    miniStat(icon: "thermometer.medium", label: "Poignet", value: signed(snapshot.wristTemperatureDelta), unit: "°C", accent: .orange)
                 }
                 .frame(maxWidth: .infinity)
             }
 
             HStack(spacing: 8) {
-                metricChip(icon: "lungs.fill", label: "SpO₂", value: HealthFormatter.percent(snapshot.oxygenSaturation), accent: .cyan)
-                metricChip(icon: "wind", label: "Resp.", value: HealthFormatter.number(snapshot.respiratoryRate, decimals: 1) + " /min", accent: .teal)
-                metricChip(icon: "moon.stars.fill", label: "Sommeil", value: store.sleepTotalText, accent: .purple)
+                metricChip(icon: "lungs.fill", label: "SpO₂", value: percent(snapshot.oxygenSaturation), accent: .cyan)
+                metricChip(icon: "wind", label: "Resp.", value: number(snapshot.respiratoryRate, decimals: 1, suffix: " /min"), accent: .teal)
+                metricChip(icon: "moon.stars.fill", label: "Sommeil", value: store.sleepTotalText ?? "—", accent: .purple)
             }
 
-            Sparkline(values: snapshot.hrvHistory, accent: .mint, lineWidth: 2.2)
-                .frame(height: 46)
-                .padding(.horizontal, 2)
+            if snapshot.hrvHistory.count > 1 {
+                Sparkline(values: snapshot.hrvHistory, accent: .mint, lineWidth: 2.2)
+                    .frame(height: 46)
+                    .padding(.horizontal, 2)
+            }
         }
         .glassCard(tint: Color(hex: "#34d399"))
+    }
+
+    private func number(_ value: Double?, decimals: Int, suffix: String = "") -> String {
+        guard let value else { return "—" }
+        return HealthFormatter.number(value, decimals: decimals) + suffix
+    }
+
+    private func signed(_ value: Double?) -> String {
+        guard let value else { return "—" }
+        return HealthFormatter.signed(value, decimals: 1)
+    }
+
+    private func percent(_ value: Double?) -> String {
+        guard let value else { return "—" }
+        return HealthFormatter.percent(value)
     }
 
     private func miniStat(icon: String, label: String, value: String, unit: String, accent: AccentToken) -> some View {
@@ -173,7 +273,7 @@ struct HomeView: View {
                 HStack(alignment: .firstTextBaseline, spacing: 2) {
                     Text(value)
                         .font(AppTheme.number(15))
-                        .foregroundStyle(AppTheme.textPrimary)
+                        .foregroundStyle(value == "—" ? AppTheme.textTertiary : AppTheme.textPrimary)
                     Text(unit)
                         .font(AppTheme.caption(9))
                         .foregroundStyle(AppTheme.textTertiary)
@@ -186,6 +286,10 @@ struct HomeView: View {
         .background {
             RoundedRectangle(cornerRadius: 11, style: .continuous)
                 .fill(AppTheme.surfaceSubtle)
+                .overlay {
+                    RoundedRectangle(cornerRadius: 11, style: .continuous)
+                        .strokeBorder(AppTheme.borderSubtle, lineWidth: 0.6)
+                }
         }
     }
 
@@ -200,7 +304,7 @@ struct HomeView: View {
                     .foregroundStyle(AppTheme.textTertiary)
                 Text(value)
                     .font(AppTheme.headline(12))
-                    .foregroundStyle(AppTheme.textPrimary)
+                    .foregroundStyle(value == "—" ? AppTheme.textTertiary : AppTheme.textPrimary)
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
             }
@@ -212,6 +316,10 @@ struct HomeView: View {
         .background {
             RoundedRectangle(cornerRadius: 12, style: .continuous)
                 .fill(AppTheme.surfaceSubtle)
+                .overlay {
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .strokeBorder(AppTheme.borderSubtle, lineWidth: 0.6)
+                }
         }
     }
 
@@ -226,40 +334,54 @@ struct HomeView: View {
                         Text("Sommeil")
                             .font(AppTheme.title(17))
                             .foregroundStyle(AppTheme.textPrimary)
-                        Text("Nuit dernière • \(store.sleepTotalText)")
+                        Text(store.sleepTotalText.map { "Nuit dernière • \($0)" } ?? "Aucune nuit enregistrée")
                             .font(AppTheme.caption(11))
                             .foregroundStyle(AppTheme.textTertiary)
                     }
                 }
                 Spacer()
-                VStack(alignment: .trailing, spacing: 0) {
-                    Text("\(snapshot.sleepScore)")
+                if let score = snapshot.sleepScore {
+                    VStack(alignment: .trailing, spacing: 0) {
+                        Text("\(score)")
+                            .font(AppTheme.number(24))
+                            .foregroundStyle(Color(hex: "#c084fc"))
+                        Text("score")
+                            .font(AppTheme.caption(9))
+                            .foregroundStyle(AppTheme.textTertiary)
+                    }
+                } else {
+                    Text("—")
                         .font(AppTheme.number(24))
-                        .foregroundStyle(Color(hex: "#c084fc"))
-                    Text("score")
-                        .font(AppTheme.caption(9))
                         .foregroundStyle(AppTheme.textTertiary)
                 }
             }
 
-            SleepPhaseBar(phases: store.sleepPhases, height: 16)
+            if snapshot.hasSleepData {
+                SleepPhaseBar(phases: store.sleepPhases, height: 16)
 
-            HStack(spacing: 10) {
-                ForEach(store.sleepPhases) { phase in
-                    HStack(spacing: 4) {
-                        Circle()
-                            .fill(phase.accent.color)
-                            .frame(width: 6, height: 6)
-                        Text(phase.name)
-                            .font(AppTheme.caption(9))
-                            .foregroundStyle(AppTheme.textTertiary)
-                        Text(HealthFormatter.shortDuration(minutes: phase.minutes))
-                            .font(AppTheme.caption(9))
-                            .foregroundStyle(AppTheme.textSecondary)
+                HStack(spacing: 10) {
+                    ForEach(store.sleepPhases) { phase in
+                        HStack(spacing: 4) {
+                            Circle()
+                                .fill(phase.accent.color)
+                                .frame(width: 6, height: 6)
+                            Text(phase.name)
+                                .font(AppTheme.caption(9))
+                                .foregroundStyle(AppTheme.textTertiary)
+                            Text(HealthFormatter.shortDuration(minutes: phase.minutes))
+                                .font(AppTheme.caption(9))
+                                .foregroundStyle(AppTheme.textSecondary)
+                        }
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
                     }
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
                 }
+            } else {
+                emptyLine(
+                    icon: "bed.double",
+                    text: "Apple Santé ne fournit aucune phase de sommeil pour cette nuit.",
+                    accent: .purple
+                )
             }
         }
         .glassCard(tint: Color(hex: "#c084fc"))
@@ -276,55 +398,58 @@ struct HomeView: View {
                         Text("Effort du jour")
                             .font(AppTheme.title(17))
                             .foregroundStyle(AppTheme.textPrimary)
-                        Text("\(store.todayWorkouts.count) séance(s) • cible \(snapshot.strainTarget)")
+                        Text(store.todayWorkouts.isEmpty
+                             ? "Aucune séance enregistrée"
+                             : "\(store.todayWorkouts.count) séance(s) enregistrée(s)")
                             .font(AppTheme.caption(11))
                             .foregroundStyle(AppTheme.textTertiary)
                     }
                 }
                 Spacer()
-                Text("\(snapshot.strainScore)")
+                Text(snapshot.strainScore.map { "\($0)" } ?? "—")
                     .font(AppTheme.number(26))
-                    .foregroundStyle(Color(hex: "#fb923c"))
+                    .foregroundStyle(snapshot.strainScore == nil ? AppTheme.textTertiary : Color(hex: "#fb923c"))
             }
 
-            LinearGauge(
-                progress: Double(snapshot.strainScore) / 100.0,
-                accent: .orange,
-                height: 9
-            )
-            .overlay(alignment: .leading) {
-                GeometryReader { proxy in
-                    let targetX = proxy.size.width * CGFloat(min(Double(snapshot.strainTarget) / 100.0, 1))
-                    Rectangle()
-                        .fill(AppTheme.textPrimary.opacity(0.35))
-                        .frame(width: 1.5, height: 16)
-                        .offset(x: targetX, y: -3.5)
-                }
+            if let strain = snapshot.strainScore {
+                LinearGauge(
+                    progress: Double(strain) / 100.0,
+                    accent: .orange,
+                    height: 9
+                )
+            } else {
+                emptyLine(
+                    icon: "figure.run",
+                    text: "Ajoutez une séance ou connectez Apple Santé pour estimer l’effort.",
+                    accent: .orange
+                )
             }
 
-            HStack(spacing: 8) {
-                ForEach(Array(store.todayWorkouts.prefix(2))) { workout in
-                    HStack(spacing: 6) {
-                        Image(systemName: workout.symbol)
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(Color(hex: "#fb923c"))
-                        VStack(alignment: .leading, spacing: 0) {
-                            Text(workout.activityName)
-                                .font(AppTheme.caption(11))
-                                .foregroundStyle(AppTheme.textPrimary)
-                                .lineLimit(1)
-                            Text("\(HealthFormatter.duration(minutes: workout.durationMinutes)) • \(HealthFormatter.number(workout.activeEnergy)) kcal")
-                                .font(AppTheme.caption(9))
-                                .foregroundStyle(AppTheme.textTertiary)
-                                .lineLimit(1)
+            if !store.todayWorkouts.isEmpty {
+                HStack(spacing: 8) {
+                    ForEach(Array(store.todayWorkouts.prefix(2))) { workout in
+                        HStack(spacing: 6) {
+                            Image(systemName: workout.symbol)
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(Color(hex: "#fb923c"))
+                            VStack(alignment: .leading, spacing: 0) {
+                                Text(workout.activityName)
+                                    .font(AppTheme.caption(11))
+                                    .foregroundStyle(AppTheme.textPrimary)
+                                    .lineLimit(1)
+                                Text("\(HealthFormatter.duration(minutes: workout.durationMinutes)) • \(HealthFormatter.number(workout.activeEnergy)) kcal")
+                                    .font(AppTheme.caption(9))
+                                    .foregroundStyle(AppTheme.textTertiary)
+                                    .lineLimit(1)
+                            }
+                            Spacer(minLength: 0)
                         }
-                        Spacer(minLength: 0)
-                    }
-                    .padding(8)
-                    .frame(maxWidth: .infinity)
-                    .background {
-                        RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            .fill(AppTheme.surfaceSubtle)
+                        .padding(8)
+                        .frame(maxWidth: .infinity)
+                        .background {
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .fill(AppTheme.surfaceSubtle)
+                        }
                     }
                 }
             }
@@ -339,36 +464,32 @@ struct HomeView: View {
             HStack(spacing: 10) {
                 StatTile(
                     title: "Pas",
-                    value: HealthFormatter.number(snapshot.steps),
+                    value: number(snapshot.steps, decimals: 0),
                     icon: "figure.walk",
-                    accent: .orange,
-                    progress: min(snapshot.steps / 10_000, 1)
+                    accent: .orange
                 )
                 StatTile(
                     title: "Énergie active",
-                    value: HealthFormatter.number(snapshot.activeEnergy),
-                    unit: "kcal",
+                    value: number(snapshot.activeEnergy, decimals: 0),
+                    unit: snapshot.activeEnergy == nil ? nil : "kcal",
                     icon: "flame.fill",
-                    accent: .rose,
-                    progress: min(snapshot.activeEnergy / 700, 1)
+                    accent: .rose
                 )
             }
             HStack(spacing: 10) {
                 StatTile(
                     title: "Minutes actives",
-                    value: HealthFormatter.number(snapshot.exerciseMinutes),
-                    unit: "min",
+                    value: number(snapshot.exerciseMinutes, decimals: 0),
+                    unit: snapshot.exerciseMinutes == nil ? nil : "min",
                     icon: "figure.run",
-                    accent: .green,
-                    progress: min(snapshot.exerciseMinutes / 60, 1)
+                    accent: .green
                 )
                 StatTile(
                     title: "Heures debout",
-                    value: HealthFormatter.number(snapshot.standHours),
-                    unit: "h",
+                    value: number(snapshot.standHours, decimals: 0),
+                    unit: snapshot.standHours == nil ? nil : "h",
                     icon: "figure.stand",
-                    accent: .teal,
-                    progress: min(snapshot.standHours / 12, 1)
+                    accent: .teal
                 )
             }
         }
@@ -380,34 +501,17 @@ struct HomeView: View {
         VStack(alignment: .leading, spacing: 14) {
             SectionHeader(
                 title: "Nutrition",
-                subtitle: "\(HealthFormatter.number(store.todayNutritionCalories)) kcal • \(HealthFormatter.number(store.todayWater)) ml d’eau",
+                subtitle: store.nutrition.meals.isEmpty
+                    ? "Aucun repas enregistré aujourd’hui"
+                    : "\(HealthFormatter.number(store.todayNutritionCalories)) kcal • \(HealthFormatter.number(store.todayWater)) ml d’eau",
                 action: { store.selectedTab = .nutrition },
                 actionLabel: "Journal"
             )
 
-            HStack(spacing: 14) {
-                ZStack {
-                    MiniRing(
-                        progress: store.nutrition.calorieProgress,
-                        accent: .green,
-                        lineWidth: 8,
-                        size: 78
-                    )
-                    VStack(spacing: 0) {
-                        Text(HealthFormatter.number(store.todayNutritionCalories))
-                            .font(AppTheme.number(16))
-                            .foregroundStyle(AppTheme.textPrimary)
-                        Text("kcal")
-                            .font(AppTheme.caption(9))
-                            .foregroundStyle(AppTheme.textTertiary)
-                    }
-                }
-
-                VStack(spacing: 8) {
-                    MacroBar(name: "Protéines", value: store.todayProtein, goal: 160, unit: "g", accent: .rose)
-                    MacroBar(name: "Glucides", value: store.nutrition.totals.carbs, goal: 260, unit: "g", accent: .amber)
-                    MacroBar(name: "Lipides", value: store.nutrition.totals.fat, goal: 80, unit: "g", accent: .sky)
-                }
+            HStack(spacing: 8) {
+                nutritionValue(label: "Calories", value: HealthFormatter.number(store.todayNutritionCalories), unit: "kcal", accent: .orange)
+                nutritionValue(label: "Protéines", value: HealthFormatter.number(store.todayProtein, decimals: 1), unit: "g", accent: .rose)
+                nutritionValue(label: "Eau", value: HealthFormatter.number(store.todayWater), unit: "ml", accent: .sky)
             }
 
             HStack(spacing: 8) {
@@ -422,7 +526,7 @@ struct HomeView: View {
                         .padding(.vertical, 8)
                         .frame(maxWidth: .infinity)
                         .background {
-                            Capsule().fill(Color(hex: "#22d3ee").opacity(0.13))
+                            Capsule().fill(Color(hex: "#22d3ee").opacity(0.14))
                         }
                 }
                 .buttonStyle(.plain)
@@ -438,7 +542,7 @@ struct HomeView: View {
                         .padding(.vertical, 8)
                         .frame(maxWidth: .infinity)
                         .background {
-                            Capsule().fill(Color(hex: "#fbbf24").opacity(0.13))
+                            Capsule().fill(Color(hex: "#fbbf24").opacity(0.14))
                         }
                 }
                 .buttonStyle(.plain)
@@ -461,6 +565,33 @@ struct HomeView: View {
             }
         }
         .glassCard(tint: Color(hex: "#4ade80"))
+    }
+
+    private func nutritionValue(label: String, value: String, unit: String, accent: AccentToken) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(label)
+                .font(AppTheme.caption(9))
+                .foregroundStyle(AppTheme.textTertiary)
+                .lineLimit(1)
+            Text(value)
+                .font(AppTheme.number(15))
+                .foregroundStyle(AppTheme.textPrimary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+            Text(unit)
+                .font(AppTheme.caption(9))
+                .foregroundStyle(accent.color)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(10)
+        .background {
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .fill(AppTheme.glassScrim)
+                .overlay {
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .strokeBorder(accent.color.opacity(0.2), lineWidth: 0.8)
+                }
+        }
     }
 
     // MARK: Actions rapides
@@ -620,6 +751,26 @@ struct HomeView: View {
                 }
             }
             .glassCard(radius: 18, padding: 10)
+        }
+    }
+
+    // MARK: Utilitaire
+
+    private func emptyLine(icon: String, text: String, accent: AccentToken) -> some View {
+        HStack(spacing: 9) {
+            Image(systemName: icon)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(accent.color)
+            Text(text)
+                .font(AppTheme.caption(10))
+                .foregroundStyle(AppTheme.textTertiary)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+        }
+        .padding(10)
+        .background {
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(AppTheme.surfaceSubtle)
         }
     }
 }
