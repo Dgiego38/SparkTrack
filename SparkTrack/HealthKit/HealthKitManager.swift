@@ -156,7 +156,9 @@ final class HealthKitManager: @unchecked Sendable {
 
     func history(for metric: MetricDefinition, days: Int = 14) async -> [MetricReading] {
         guard isAvailable, healthStore != nil else { return [] }
-        guard let type = objectType(for: metric) else { return [] }
+        // `objectType(for:)` renvoie un `HKObjectType` (qui couvre aussi les
+        // caractéristiques) : les lectures d'échantillons exigent un `HKSampleType`.
+        guard let type = objectType(for: metric) as? HKSampleType else { return [] }
 
         let calendar = Calendar.current
         let end = Date()
@@ -599,9 +601,8 @@ final class HealthKitManager: @unchecked Sendable {
 
     private func electrocardiogramReading() async throws -> MetricReading {
         if #available(iOS 14.0, *) {
-            guard let type = HKObjectType.electrocardiogramType() as HKObjectType? else {
-                throw HealthKitError.typeUnavailable("ECG")
-            }
+            // `electrocardiogramType()` est non optionnel et déjà un `HKSampleType`.
+            let type = HKObjectType.electrocardiogramType()
             let samples = try await samples(type: type, predicate: nil, limit: 10, ascending: false)
             guard let latest = samples.first as? HKElectrocardiogram else {
                 throw HealthKitError.noData
@@ -623,9 +624,8 @@ final class HealthKitManager: @unchecked Sendable {
 
     private func audiogramReading() async throws -> MetricReading {
         if #available(iOS 13.0, *) {
-            guard let type = HKObjectType.audiogramSampleType() as HKObjectType? else {
-                throw HealthKitError.typeUnavailable("Audiogramme")
-            }
+            // `audiogramSampleType()` est non optionnel et déjà un `HKSampleType`.
+            let type = HKObjectType.audiogramSampleType()
             let samples = try await samples(type: type, predicate: nil, limit: 1, ascending: false)
             guard let latest = samples.first as? HKAudiogramSample else {
                 throw HealthKitError.noData
@@ -646,9 +646,8 @@ final class HealthKitManager: @unchecked Sendable {
 
     private func stateOfMindReading() async throws -> MetricReading {
         if #available(iOS 18.0, *) {
-            guard let type = HKObjectType.stateOfMindType() as HKObjectType? else {
-                throw HealthKitError.typeUnavailable("État d’esprit")
-            }
+            // `stateOfMindType()` est non optionnel et déjà un `HKSampleType`.
+            let type = HKObjectType.stateOfMindType()
             let samples = try await samples(type: type, predicate: nil, limit: 1, ascending: false)
             guard let latest = samples.first as? HKStateOfMind else {
                 throw HealthKitError.noData
@@ -909,7 +908,7 @@ final class HealthKitManager: @unchecked Sendable {
         case "km":
             return HKUnit.meterUnit(with: .kilo)
         case "cm":
-            return HKUnit.centimeter()
+            return HKUnit.meterUnit(with: .centi)
         case "mm":
             return HKUnit.meterUnit(with: .milli)
         case "ms":
@@ -1029,7 +1028,6 @@ final class HealthKitManager: @unchecked Sendable {
         case .creamy: return "Crémeuse"
         case .watery: return "Aqueuse"
         case .eggWhite: return "Blanc d’œuf"
-        case .unspecified: return "Non précisé"
         @unknown default: return "Enregistré"
         }
     }
