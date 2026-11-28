@@ -180,7 +180,7 @@ L'app est conçue pour **ne jamais planter** si HealthKit est absent ou refusé 
 - Fiches détaillées avec graphiques, séries, unités, sources et saisie manuelle.
 
 ### Nutrition
-- 3 modes d'affichage (Essentiel / Détaillé / Complet).
+- 3 profils nutritionnels (Équilibré / Performance / Low-carb) et 3 modes de saisie (scan code-barres, recherche, manuel).
 - 40 nutriments : calories, macros, fibres, sucres, 13 vitamines, 14 minéraux, alcool.
 - Eau, caféine, repas par moment de la journée.
 - Recherche d'aliments, aliments personnalisés, produits scannés.
@@ -207,7 +207,7 @@ L'app est conçue pour **ne jamais planter** si HealthKit est absent ou refusé 
 - **SwiftUI**, cible **iOS 17.0**, `ObservableObject` + `@Published`.
 - **XcodeGen** : `project.yml` décrit la cible, les sources, les entitlements et le schéma.
 - **Persistance** : JSON dans `Application Support/SparkTrack/sparktrack-state.json`.
-- **HealthKit** : `HealthKitManager` (acteur `@MainActor`) + cache de lectures par métrique.
+- **HealthKit** : `HealthKitManager` (classe `@unchecked Sendable`, lectures asynchrones) + cache de lectures par métrique.
 - **Design system** : `Theme.swift`, `Gauges.swift`, `GlassComponents.swift` (verre dépoli, bordures lumineuses, orbes, animations).
 - **CI** : `.github/workflows/build-ipa.yml` (`macos-latest`, XcodeGen, `xcodebuild archive`, `Payload/SparkTrack.app` → `.ipa`).
 
